@@ -1,4 +1,4 @@
-import { effect, onCleanup } from "./reactive";
+import { effect, onCleanup } from "./reactive.js";
 
 export type ElementOptions = {
     attributes?: Record<string, string | number | boolean>;

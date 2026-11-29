@@ -13,6 +13,7 @@ export class IRCodeGenerator {
 
     private lines: string[] = [];
     private stateVariables = new Map<string, string>();
+    private layoutClasses = new Map<string, string>();
     private stateCounter = 0;
     private elementCounter = 0;
 
@@ -21,11 +22,15 @@ export class IRCodeGenerator {
     }
 
 
-    public generate(program: IRProgram): string {
+    public generate(
+        program: IRProgram,
+        layoutClasses?: Map<string, string>
+    ): string {
         this.lines = [];
         this.stateVariables.clear();
         this.stateCounter = 0;
         this.elementCounter = 0;
+        this.layoutClasses = new Map(layoutClasses);
 
         this.lines.push(
             'import { signal, createElement, bindText, createScope, createPageScope } from "./runtime.js";'
@@ -162,13 +167,21 @@ export class IRCodeGenerator {
                         `  const ${element} = createElement("div");`
                     );
 
-                    this.emit(
-                        `  ${element}.style.display = "flex";`
-                    );
+                    const className = this.layoutClasses.get(child.id);
 
-                    this.emit(
-                        `  ${element}.style.flexDirection = "${child.direction === "vertical" ? "column" : "row"}";`
-                    );
+                    if (className) {
+                        this.emit(
+                            `  ${element}.className = ${JSON.stringify(className)};`
+                        );
+                    } else {
+                        this.emit(
+                            `  ${element}.style.display = "flex";`
+                        );
+
+                        this.emit(
+                            `  ${element}.style.flexDirection = "${child.direction === "vertical" ? "column" : "row"}";`
+                        );
+                    }
 
                     this.emit(
                         `  ${parent}.appendChild(${element});`

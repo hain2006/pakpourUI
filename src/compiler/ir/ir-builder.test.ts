@@ -411,6 +411,42 @@ describe("pakpourUI IR Builder", () => {
             getAt(page.scope.symbols, 0).id
         );
     });
+    it("should include the semantic route in standalone pages", () => {
+        const ir = buildIR(`
+            page "About Us" {
+                route: "/company/"
+                heading "About"
+            }
+        `);
+
+        const page = getAt(ir.standalonePages, 0);
+
+        expect(page.route).toBe("/company/");
+    });
+
+    it("should include the semantic route in site pages", () => {
+        const ir = buildIR(`
+            site "Darbastan" {
+                page "Home" {
+                    layout vertical {
+                        heading 1 "Welcome"
+                    }
+                }
+
+                page "About" {
+                    route: "/company/"
+                    layout vertical {
+                        heading 1 "About Us"
+                    }
+                }
+            }
+        `);
+
+        const site = getAt(ir.sites, 0);
+        const page = getAt(site.pages, 1);
+
+        expect(page.route).toBe("/company/");
+    });
 
 
 });

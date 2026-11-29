@@ -1,5 +1,5 @@
-import { effect, registerCleanup } from "./reactive";
-import { createElement } from "./dom";
+import { effect, registerCleanup } from "./reactive.js";
+import { createElement } from "./dom.js";
 
 export function createScope(
     parent: HTMLElement,

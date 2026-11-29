@@ -163,6 +163,7 @@ export class IRBuilder {
 
     private buildSitePage(page: SitePageNode): IRPage {
         const scope = this.semanticModel.getPageScope(page);
+        const route = this.semanticModel.getPageRoute(page);
 
         if (!scope) {
             throw new Error(
@@ -208,6 +209,7 @@ export class IRBuilder {
             id: `ir_page_${page.name}`,
             type: "IRPage",
             name: page.name,
+            ...(route !== undefined ? { route } : {}),
             scope: {
                 id: scope.id,
                 symbols: scope.symbols.map(symbol => ({
@@ -546,6 +548,7 @@ export class IRBuilder {
 
     private buildLegacyPage(page: PageNode): IRPage {
         const scope = this.semanticModel.getPageScope(page);
+        const route = this.semanticModel.getPageRoute(page);
 
         if (!scope) {
             throw new Error(
@@ -569,6 +572,7 @@ export class IRBuilder {
             id: `ir_legacy_page_${page.name}`,
             type: "IRPage",
             name: page.name,
+            ...(route !== undefined ? { route } : {}),
             scope: {
                 id: scope.id,
                 symbols

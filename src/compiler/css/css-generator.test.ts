@@ -165,4 +165,40 @@ describe("CSSGenerator", () => {
         expect(result.css).toContain("flex-direction: column;");
         expect(result.css).toContain("flex-direction: row;");
     });
+    it("should generate independent CSS for each page", () => {
+        const firstLayout = createLayout("vertical");
+        const secondLayout = createLayout("horizontal");
+
+        const program = createProgram([]);
+
+        const firstPage = {
+            type: "IRPage",
+            id: "page-home",
+            name: "Home",
+            scope: "page",
+            children: [firstLayout]
+        } as unknown as import("../ir/ir").IRPage;
+
+        const secondPage = {
+            type: "IRPage",
+            id: "page-about",
+            name: "About",
+            scope: "page",
+            children: [secondLayout]
+        } as unknown as import("../ir/ir").IRPage;
+
+        const generator = new CSSGenerator();
+
+        const homeCSS = generator.generatePage(firstPage);
+        const aboutCSS = generator.generatePage(secondPage);
+
+        expect(homeCSS.css).toContain("flex-direction: column;");
+        expect(homeCSS.css).not.toContain("flex-direction: row;");
+
+        expect(aboutCSS.css).toContain("flex-direction: row;");
+        expect(aboutCSS.css).not.toContain("flex-direction: column;");
+
+        expect(homeCSS.layoutClasses.size).toBe(1);
+        expect(aboutCSS.layoutClasses.size).toBe(1);
+    });
 });

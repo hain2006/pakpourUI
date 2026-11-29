@@ -7,4 +7,4 @@ export {
     bindChildren,
     createScope,
     createPageScope
-} from "./runtime/index";
+} from "./runtime/index.js";

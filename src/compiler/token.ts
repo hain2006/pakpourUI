@@ -39,9 +39,10 @@ export enum TokenType {
     Row,
     Button,
 
-    // Braces
+    // Delimiters
     LeftBrace,
     RightBrace,
+    Colon,
 
     // Arithmetic
     Equals,

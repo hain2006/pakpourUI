@@ -490,6 +490,254 @@ site "Demo" {
             semanticModel.getExpressionType(expression.right)
         ).toBe("number");
     });
+    it("should generate normalized routes for site pages", () => {
+        const source = `
+site "Demo" {
+    page "Home" {}
+    page "About" {}
+    page "Contact Us" {}
+}
+`;
+
+        const tokens = new Lexer(source).tokenize();
+        const ast = new Parser(tokens).parse();
+        const analyzer = new SemanticAnalyzer();
+
+        const diagnostics = analyzer.analyze(ast);
+        const semanticModel = analyzer.getSemanticModel();
+
+        const site = ast.body.find(
+            statement => statement.type === "Site"
+        );
+
+        if (site?.type !== "Site") {
+            throw new Error("Site not found");
+        }
+
+        expect(diagnostics.hasErrors).toBe(false);
+
+        expect(semanticModel.getPageRoute(site.pages[0]!))
+            .toBe("/");
+
+        expect(semanticModel.getPageRoute(site.pages[1]!))
+            .toBe("/about/");
+
+        expect(semanticModel.getPageRoute(site.pages[2]!))
+            .toBe("/contact-us/");
+    });
+    it("should prioritize explicit routes over generated routes", () => {
+        const source = `
+site "Demo" {
+    page "About" {
+        route: "/company/"
+    }
+}
+`;
+
+        const tokens = new Lexer(source).tokenize();
+        const ast = new Parser(tokens).parse();
+        const analyzer = new SemanticAnalyzer();
+
+        const diagnostics = analyzer.analyze(ast);
+        const semanticModel = analyzer.getSemanticModel();
+
+        const site = ast.body.find(
+            statement => statement.type === "Site"
+        );
+
+        if (site?.type !== "Site") {
+            throw new Error("Site not found");
+        }
+
+        expect(diagnostics.hasErrors).toBe(false);
+        expect(semanticModel.getPageRoute(site.pages[0]!))
+            .toBe("/company/");
+    });
+    it("should detect duplicate routes within a site", () => {
+        const diagnostics = analyze(`
+site "Demo" {
+    page "About" {}
+    page "About" {}
+}
+`);
+
+        expect(diagnostics.hasErrors).toBe(true);
+
+        expect(
+            diagnostics.getErrors().some(
+                error => error.code === "PUI2002"
+            )
+        ).toBe(true);
+    });
+    it("should allow duplicate routes in different sites", () => {
+        const diagnostics = analyze(`
+site "First" {
+    page "Home" {}
+}
+
+site "Second" {
+    page "Home" {}
+}
+`);
+
+        expect(diagnostics.hasErrors).toBe(false);
+    });
+    it("should generate routes for standalone pages", () => {
+        const source = `
+page "Home" {}
+page "About" {}
+page "Contact Us" {}
+`;
+
+        const tokens = new Lexer(source).tokenize();
+        const ast = new Parser(tokens).parse();
+        const analyzer = new SemanticAnalyzer();
+
+        const diagnostics = analyzer.analyze(ast);
+        const semanticModel = analyzer.getSemanticModel();
+
+        const pages = ast.body.filter(
+            statement => statement.type === "Page"
+        );
+
+        expect(diagnostics.hasErrors).toBe(false);
+
+        expect(semanticModel.getPageRoute(pages[0]!))
+            .toBe("/");
+
+        expect(semanticModel.getPageRoute(pages[1]!))
+            .toBe("/about/");
+
+        expect(semanticModel.getPageRoute(pages[2]!))
+            .toBe("/contact-us/");
+    });
+
+    it("should detect duplicate routes between standalone pages", () => {
+        const diagnostics = analyze(`
+page "About" {}
+page "About" {}
+`);
+
+        expect(diagnostics.hasErrors).toBe(true);
+
+        expect(
+            diagnostics.getErrors().some(
+                error => error.code === "PUI2002"
+            )
+        ).toBe(true);
+    });
+    it("should preserve Unicode characters in generated routes", () => {
+        const source = `
+site "Demo" {
+    page "دربستان" {}
+}
+`;
+
+        const tokens = new Lexer(source).tokenize();
+        const ast = new Parser(tokens).parse();
+        const analyzer = new SemanticAnalyzer();
+
+        const diagnostics = analyzer.analyze(ast);
+        const semanticModel = analyzer.getSemanticModel();
+
+        const site = ast.body.find(
+            statement => statement.type === "Site"
+        );
+
+        if (site?.type !== "Site") {
+            throw new Error("Site not found");
+        }
+
+        expect(diagnostics.hasErrors).toBe(false);
+
+        expect(semanticModel.getPageRoute(site.pages[0]!))
+            .toBe("/دربستان/");
+    });
+    it.each([
+        "../admin/",
+        "/about?tab=1/",
+        "/about#section/",
+        "/about\\team/"
+    ])("should reject invalid explicit route: %s", route => {
+        const source = `
+site "Demo" {
+    page "About" {
+        route: "${route.replaceAll("\\", "\\\\")}"
+    }
+}
+`;
+
+        const diagnostics = analyze(source);
+
+        expect(diagnostics.hasErrors).toBe(true);
+
+        expect(
+            diagnostics.getErrors().some(
+                error => error.code === "PUI2001"
+            )
+        ).toBe(true);
+    });
+    it.each([
+        "//example.com/",
+        "/about//team/",
+        "/about/../admin/",
+        "/about/./team/"
+    ])("should reject malformed route: %s", route => {
+        const source = `
+site "Demo" {
+    page "About" {
+        route: "${route}"
+    }
+}
+`;
+
+        const diagnostics = analyze(source);
+
+        expect(diagnostics.hasErrors).toBe(true);
+
+        expect(
+            diagnostics.getErrors().some(
+                error => error.code === "PUI2001"
+            )
+        ).toBe(true);
+    });
+    it.each([
+        "/about-us/",
+        "/about_us/",
+        "/دربستان/",
+        "/دربستان-جهانی/",
+        "/page123/",
+        "/مرحله_دوم/"
+    ])("should accept valid route characters: %s", (route) => {
+        const diagnostics = analyze(`
+        site "Test" {
+            page "Home" {
+                route: "${route}"
+            }
+        }
+    `);
+
+        expect(diagnostics.getErrors()).toHaveLength(0);
+    });
+
+    it.each([
+        "/about.us/",
+        "/about:team/",
+        "/about*team/",
+        "/about%20team/",
+        "/about team/",
+        "/about@team/"
+    ])("should reject invalid route characters: %s", (route) => {
+        const diagnostics = analyze(`
+        site "Test" {
+            page "Home" {
+                route: "${route}"
+            }
+        }
+    `);
+
+        expect(diagnostics.getErrors().length).toBeGreaterThan(0);
+    });
 
 
 });

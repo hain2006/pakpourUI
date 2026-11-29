@@ -35,6 +35,28 @@ function addNodeIds(value: unknown): unknown {
     return result;
 }
 
+function collectElementIds(value: unknown): string[] {
+    if (Array.isArray(value)) {
+        return value.flatMap(collectElementIds);
+    }
+
+    if (value === null || typeof value !== "object") {
+        return [];
+    }
+
+    const node = value as Record<string, unknown>;
+
+    const ownIds =
+        node.type === "IRElement" && typeof node.id === "string"
+            ? [node.id]
+            : [];
+
+    return [
+        ...ownIds,
+        ...Object.values(node).flatMap(collectElementIds)
+    ];
+}
+
 class TestHTMLRenderer extends HTMLRenderer {
     override render(program: unknown): ReturnType<HTMLRenderer["render"]> {
         const normalized = addNodeIds({
@@ -42,7 +64,24 @@ class TestHTMLRenderer extends HTMLRenderer {
             type: "IRProgram"
         }) as IRProgram;
 
-        return super.render(normalized);
+        const elementIds = collectElementIds(normalized);
+        const results = super.render(normalized);
+
+        return results.map(result => {
+            let html = result.html;
+
+            for (const id of elementIds) {
+                html = html.replaceAll(
+                    ` data-pui-id="${id}"`,
+                    ""
+                );
+            }
+
+            return {
+                ...result,
+                html
+            };
+        });
     }
 }
 describe("HTMLRenderer", () => {
@@ -114,7 +153,9 @@ describe("HTMLRenderer", () => {
             ]
         });
 
-        expect(result[0]!.html).toContain("<h1>Welcome</h1>");
+        expect(result[0]!.html).toContain(
+            '<h1 data-pui-id="test_2">Welcome</h1>'
+        );
     });
     it("should escape HTML in heading text", () => {
         const renderer = new TestHTMLRenderer();
@@ -204,7 +245,9 @@ describe("HTMLRenderer", () => {
             ]
         });
 
-        expect(result[0]!.html).toContain("<h1>Hello Hamid</h1>");
+        expect(result[0]!.html).toContain(
+            '<h1 data-pui-id="test_11">Hello Hamid</h1>'
+        );
     });
     it("should evaluate binary expressions in dynamic text", () => {
         const renderer = new TestHTMLRenderer();
@@ -291,7 +334,7 @@ describe("HTMLRenderer", () => {
         });
 
         expect(result[0]!.html).toContain(
-            "<h2>Visible Content</h2>"
+            '<h2 data-pui-id="test_21">Visible Content</h2>'
         );
     });
     it("should not render condition children when condition is false", () => {
@@ -367,7 +410,7 @@ describe("HTMLRenderer", () => {
         });
 
         expect(result[0]!.html).toContain(
-            "<p>Welcome to pakpourUI</p>"
+            '<p data-pui-id="test_30">Welcome to pakpourUI</p>'
         );
     });
     it("should render a vertical layout", () => {
@@ -425,8 +468,10 @@ describe("HTMLRenderer", () => {
         expect(result[0]!.html).toContain(
             'flex-direction: column;'
         );
-        expect(result[0]!.html).toContain("<h1>Title</h1>");
-        expect(result[0]!.html).toContain("<p>Description</p>");
+        expect(result[0]!.html).toContain(
+            '<h1 data-pui-id="test_33">Title</h1>'
+        );
+        expect(result[0]!.html).toContain('<p data-pui-id="test_34">Description</p>');
     });
     it("should render a horizontal layout", () => {
         const renderer = new TestHTMLRenderer();
@@ -472,7 +517,9 @@ describe("HTMLRenderer", () => {
         expect(result[0]!.html).toContain(
             'flex-direction: row;'
         );
-        expect(result[0]!.html).toContain("<h2>First</h2>");
+        expect(result[0]!.html).toContain(
+            '<h2 data-pui-id="test_38">First</h2>'
+        );
     });
     it("should render an action button", () => {
         const renderer = new TestHTMLRenderer();
@@ -499,7 +546,7 @@ describe("HTMLRenderer", () => {
         });
 
         expect(result[0]!.html).toContain(
-            '<button type="button">Submit</button>'
+            '<button type="button" data-pui-id="test_42">Submit</button>'
         );
     });
     it("should render an HTML element with children", () => {
@@ -547,7 +594,7 @@ describe("HTMLRenderer", () => {
         });
 
         expect(result[0]!.html).toContain(
-            "<div>Container<p>Child content</p></div>"
+            '<div>Container<p data-pui-id="test_45">Child content</p></div>'
         );
     });
     it("should render pages inside a site", () => {
@@ -589,7 +636,9 @@ describe("HTMLRenderer", () => {
         expect(result).toHaveLength(1);
         expect(result[0]!.siteName).toBe("MyWebsite");
         expect(result[0]!.pageName).toBe("About");
-        expect(result[0]!.html).toContain("<h1>About Us</h1>");
+        expect(result[0]!.html).toContain(
+            '<h1 data-pui-id="test_49">About Us</h1>'
+        );
     });
     it("should escape SEO metadata", () => {
         const renderer = new TestHTMLRenderer();
@@ -759,11 +808,11 @@ describe("HTMLRenderer", () => {
         });
 
         expect(result[0]!.html).toContain(
-            '<div class="pui-layout-1">'
+            '<div class="pui-layout-1" data-pui-id="test_64">'
         );
 
         expect(result[0]!.html).toContain(
-            '<div class="pui-layout-2">'
+            '<div class="pui-layout-2" data-pui-id="test_63">'
         );
 
         expect(result[0]!.html).toContain(
@@ -775,7 +824,7 @@ describe("HTMLRenderer", () => {
         );
 
         expect(result[0]!.html).toContain(
-            '<div class="pui-layout-2">'
+            '<div class="pui-layout-2" data-pui-id="test_63">'
         );
 
         expect(result[0]!.html).toContain(
@@ -783,7 +832,7 @@ describe("HTMLRenderer", () => {
         );
 
         expect(result[0]!.html).toContain(
-            "<h1>Nested Layout</h1>"
+            '<h1 data-pui-id="test_62">Nested Layout</h1>'
         );
     });
     it("should render nested HTML elements", () => {
@@ -2566,7 +2615,39 @@ describe("HTMLRenderer", () => {
             'class="pui-layout-1"'
         );
     });
+    it("should render external stylesheet link", () => {
+        const renderer = new HTMLRenderer(
+            new Map(),
+            "",
+            "/assets/css/home.css"
+        );
 
+        const result = renderer.render({
+            sites: [],
+            standalonePages: [
+                {
+                    type: "IRPage",
+                    name: "Home",
+                    children: []
+                }
+            ]
+        } as unknown as IRProgram);
 
+        expect(result[0]!.html).toContain(
+            '<link rel="stylesheet" href="/assets/css/home.css">'
+        );
+
+        expect(result[0]!.html).not.toContain("<style>");
+    });
+
+    it("should reject unsafe external stylesheet URLs", () => {
+        expect(() => {
+            new HTMLRenderer(
+                new Map(),
+                "",
+                "javascript:alert(1)"
+            );
+        }).toThrow("Unsafe stylesheet URL");
+    });
 
 });

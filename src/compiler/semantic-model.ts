@@ -35,6 +35,11 @@ export class SemanticModel {
         SemanticScope
     >();
 
+    private pageRoutes = new WeakMap<
+        PageNode | SitePageNode,
+        string
+    >();
+
     private stateSymbols = new WeakMap<
         StateNode,
         SemanticSymbol
@@ -122,5 +127,18 @@ export class SemanticModel {
         expression: object
     ): SemanticExpressionType["valueType"] {
         return this.expressionTypes.get(expression)?.valueType ?? "unknown";
+    }
+
+    public setPageRoute(
+        page: PageNode | SitePageNode,
+        route: string
+    ): void {
+        this.pageRoutes.set(page, route);
+    }
+
+    public getPageRoute(
+        page: PageNode | SitePageNode
+    ): string | undefined {
+        return this.pageRoutes.get(page);
     }
 }

@@ -56,6 +56,7 @@ export type IRSymbol = {
 export type IRPage = IRNode & {
     type: "IRPage";
     name: string;
+    route?: string;
     scope: IRScope;
     seo?: IRSeo;
     children: IRPageContent[];

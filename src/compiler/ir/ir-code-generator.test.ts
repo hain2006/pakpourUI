@@ -1242,6 +1242,51 @@ describe("pakpourUI IR Code Generator", () => {
             "pageScopes.delete(root)"
         );
     });
+    it("should use CSS classes for layouts when provided", () => {
+        const generator = new IRCodeGenerator();
+
+        const output = generator.generate(
+            {
+                id: "program_css_layout",
+                type: "IRProgram",
+                sites: [],
+                standalonePages: [
+                    {
+                        id: "page_css_layout",
+                        type: "IRPage",
+                        name: "CSSLayout",
+                        scope: {
+                            id: "scope_css_layout",
+                            symbols: []
+                        },
+                        children: [
+                            {
+                                id: "layout_css",
+                                type: "IRLayout",
+                                direction: "vertical",
+                                children: []
+                            }
+                        ]
+                    }
+                ]
+            },
+            new Map([
+                ["layout_css", "pui-layout-1"]
+            ])
+        );
+
+        expect(output).toContain(
+            'element0.className = "pui-layout-1";'
+        );
+
+        expect(output).not.toContain(
+            "element0.style.display"
+        );
+
+        expect(output).not.toContain(
+            "element0.style.flexDirection"
+        );
+    });
 
 
 

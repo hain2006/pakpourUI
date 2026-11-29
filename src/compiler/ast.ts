@@ -44,6 +44,8 @@ export type SiteNode = LocatedNode & {
 export type SitePageNode = LocatedNode & {
     type: "SitePage";
     name: string;
+    route?: string;
+    routeSpan?: SourceSpan;
     children: PageContentNode[];
 };
 
@@ -139,6 +141,8 @@ export type WhenNode = LocatedNode & {
 export type PageNode = LocatedNode & {
     type: "Page";
     name: string;
+    route?: string;
+    routeSpan?: SourceSpan;
     children: StatementNode[];
 };
 

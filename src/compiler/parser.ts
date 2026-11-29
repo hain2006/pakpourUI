@@ -141,12 +141,30 @@ export class Parser {
 
         this.expect(TokenType.LeftBrace);
 
-        const children: PageContentNode[] = [];
+        let route: string | undefined;
 
+        const children: PageContentNode[] = [];
+        let routeSpan: SourceSpan | undefined;
         while (
             this.peek().type !== TokenType.RightBrace &&
             this.peek().type !== TokenType.EOF
         ) {
+            if (
+                this.peek().type === TokenType.Identifier &&
+                this.peek().value === "route"
+            ) {
+                if (route !== undefined) {
+                    this.error("Duplicate page route");
+                }
+
+                this.advance();
+                this.expect(TokenType.Colon);
+                const routeToken = this.expect(TokenType.String);
+                route = routeToken.value;
+                routeSpan = routeToken.span;
+                continue;
+            }
+
             switch (this.peek().type) {
                 case TokenType.Seo:
                     children.push(this.parseSeo());
@@ -170,6 +188,8 @@ export class Parser {
         return {
             type: "SitePage",
             name,
+            ...(route !== undefined ? { route } : {}),
+            ...(routeSpan !== undefined ? { routeSpan } : {}),
             children
         };
     }
@@ -583,9 +603,26 @@ export class Parser {
 
         this.expect(TokenType.LeftBrace);
 
+        let route: string | undefined;
+        let routeSpan: SourceSpan | undefined;
+
+        if (
+            this.peek().type === TokenType.Identifier &&
+            this.peek().value === "route"
+        ) {
+            this.advance();
+            this.expect(TokenType.Colon);
+
+            const routeToken = this.expect(TokenType.String);
+            route = routeToken.value;
+            routeSpan = routeToken.span;
+        }
+
         return {
             type: "Page",
             name,
+            ...(route !== undefined ? { route } : {}),
+            ...(routeSpan !== undefined ? { routeSpan } : {}),
             children: this.parseLegacyBlock()
         };
     }

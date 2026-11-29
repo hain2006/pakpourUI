@@ -16,14 +16,17 @@ import { CSSGenerator } from "../css/css-generator";
 export type HTMLRenderResult = {
     siteName?: string;
     pageName: string;
+    route: string;
     html: string;
 };
 
 export class HTMLRenderer {
     private stateValues = new Map<string, unknown>();
-    private cssGenerator = new CSSGenerator();
+    private readonly cssGenerator = new CSSGenerator();
     private layoutClasses = new Map<string, string>();
     private generatedCSS = "";
+    private readonly hasExternalCSS: boolean;
+    private readonly stylesheetHref?: string;
     private readonly voidElements = new Set([
         "area",
         "base",
@@ -51,6 +54,33 @@ export class HTMLRenderer {
         "background",
         "xlink:href"
     ]);
+
+    constructor(
+        layoutClasses?: Map<string, string>,
+        generatedCSS?: string,
+        stylesheetHref?: string
+    ) {
+        this.hasExternalCSS =
+            layoutClasses !== undefined &&
+            generatedCSS !== undefined;
+
+        if (layoutClasses) {
+            this.layoutClasses = new Map(layoutClasses);
+        }
+
+        if (generatedCSS !== undefined) {
+            this.generatedCSS = generatedCSS;
+        }
+
+        if (stylesheetHref !== undefined) {
+            if (!this.isSafeURL(stylesheetHref)) {
+                throw new Error("Unsafe stylesheet URL");
+            }
+
+            this.stylesheetHref = stylesheetHref;
+        }
+    }
+
     public render(program: IRProgram): HTMLRenderResult[] {
         const results: HTMLRenderResult[] = [];
 
@@ -58,6 +88,7 @@ export class HTMLRenderer {
         for (const page of program.standalonePages) {
             results.push({
                 pageName: page.name,
+                route: page.route ?? "/",
                 html: this.renderPage(page)
             });
         }
@@ -68,6 +99,7 @@ export class HTMLRenderer {
                 results.push({
                     siteName: site.name,
                     pageName: page.name,
+                    route: page.route ?? "/",
                     html: this.renderPage(page)
                 });
             }
@@ -89,15 +121,17 @@ export class HTMLRenderer {
             this.stateValues.set(state.symbolId, value);
         }
 
-        const cssResult = this.cssGenerator.generate({
-            type: "IRProgram",
-            id: `css-program-${page.id}`,
-            sites: [],
-            standalonePages: [page]
-        });
+        if (!this.hasExternalCSS) {
+            const cssResult = this.cssGenerator.generate({
+                type: "IRProgram",
+                id: `css-program-${page.id}`,
+                sites: [],
+                standalonePages: [page]
+            });
 
-        this.layoutClasses = cssResult.layoutClasses;
-        this.generatedCSS = cssResult.css;
+            this.layoutClasses = cssResult.layoutClasses;
+            this.generatedCSS = cssResult.css;
+        }
 
         const head = this.renderHead(page);
         const body = this.renderBody(page);
@@ -242,7 +276,11 @@ export class HTMLRenderer {
             }
         }
 
-        if (this.generatedCSS) {
+        if (this.stylesheetHref) {
+            parts.push(
+                `<link rel="stylesheet" href="${this.escapeHTML(this.stylesheetHref)}">`
+            );
+        } else if (this.generatedCSS) {
             parts.push(
                 `<style>\n${this.generatedCSS}\n</style>`
             );
@@ -439,11 +477,11 @@ export class HTMLRenderer {
     private renderHeading(node: IRHeading): string {
         const level = node.level;
 
-        return `<h${level}>${this.renderText(node.content)}</h${level}>`;
+        return `<h${level} data-pui-id="${this.escapeHTML(node.id)}">${this.renderText(node.content)}</h${level}>`;
     }
 
     private renderParagraph(node: IRParagraph): string {
-        return `<p>${this.renderText(node.content)}</p>`;
+        return `<p data-pui-id="${this.escapeHTML(node.id)}">${this.renderText(node.content)}</p>`;
     }
     private renderLayout(node: IRLayout): string {
         const children = node.children
@@ -459,7 +497,7 @@ export class HTMLRenderer {
         }
 
         return [
-            `<div class="${className}">`,
+            `<div class="${this.escapeHTML(className)}" data-pui-id="${this.escapeHTML(node.id)}">`,
             children,
             "</div>"
         ].join("");
@@ -493,7 +531,7 @@ export class HTMLRenderer {
     }
 
     private renderAction(node: IRAction): string {
-        return `<button type="button">${this.escapeHTML(node.label)}</button>`;
+        return `<button type="button" data-pui-id="${this.escapeHTML(node.id)}">${this.escapeHTML(node.label)}</button>`;
     }
     private renderCondition(node: IRCondition): string {
         const condition = this.evaluateExpression(node.expression);
@@ -507,6 +545,7 @@ export class HTMLRenderer {
             .join("\n");
     }
 
+
     private renderElement(node: IRElement): string {
         const tagName = node.name.toLowerCase();
 
@@ -515,30 +554,11 @@ export class HTMLRenderer {
         }
 
         const booleanAttributes = new Set([
-            "allowfullscreen",
-            "async",
-            "autofocus",
-            "autoplay",
-            "checked",
-            "controls",
-            "default",
-            "defer",
-            "disabled",
-            "formnovalidate",
-            "hidden",
-            "inert",
-            "ismap",
-            "itemscope",
-            "loop",
-            "multiple",
-            "muted",
-            "nomodule",
-            "novalidate",
-            "open",
-            "playsinline",
-            "readonly",
-            "required",
-            "reversed",
+            "allowfullscreen", "async", "autofocus", "autoplay",
+            "checked", "controls", "default", "defer", "disabled",
+            "formnovalidate", "hidden", "inert", "ismap", "itemscope",
+            "loop", "multiple", "muted", "nomodule", "novalidate",
+            "open", "playsinline", "readonly", "required", "reversed",
             "selected"
         ]);
 
@@ -547,12 +567,21 @@ export class HTMLRenderer {
                 const name = attribute.name.toLowerCase();
 
                 if (!this.isValidAttributeName(name)) {
-                    throw new Error(`Invalid HTML attribute name: ${attribute.name}`);
+                    throw new Error(
+                        `Invalid HTML attribute name: ${attribute.name}`
+                    );
                 }
 
-                // Prevent inline JavaScript event handlers.
+                if (name === "data-pui-id") {
+                    throw new Error(
+                        "The data-pui-id attribute is reserved for pakpourUI"
+                    );
+                }
+
                 if (name.startsWith("on")) {
-                    throw new Error(`Unsafe HTML attribute: ${attribute.name}`);
+                    throw new Error(
+                        `Unsafe HTML attribute: ${attribute.name}`
+                    );
                 }
 
                 const value = attribute.value;
@@ -567,9 +596,13 @@ export class HTMLRenderer {
                     resolvedValue = value.value;
                 }
 
-                if (resolvedValue === null || resolvedValue === undefined) {
+                if (
+                    resolvedValue === null ||
+                    resolvedValue === undefined
+                ) {
                     return "";
                 }
+
                 if (
                     this.urlAttributes.has(name) &&
                     !this.isSafeURL(String(resolvedValue))
@@ -589,11 +622,11 @@ export class HTMLRenderer {
                 }
 
                 if (booleanAttributes.has(name)) {
-                    return resolvedValue === false ||
+                    return (
+                        resolvedValue === false ||
                         resolvedValue === "false" ||
                         resolvedValue === 0
-                        ? ""
-                        : name;
+                    ) ? "" : name;
                 }
 
                 if (typeof resolvedValue === "boolean") {
@@ -605,9 +638,12 @@ export class HTMLRenderer {
             .filter(attribute => attribute !== "")
             .join(" ");
 
-        const attributeString = attributes
-            ? ` ${attributes}`
-            : "";
+        const allAttributes = [
+            `data-pui-id="${this.escapeHTML(node.id)}"`,
+            attributes
+        ].filter(Boolean).join(" ");
+
+        const attributeString = ` ${allAttributes}`;
 
         if (this.voidElements.has(tagName)) {
             return `<${tagName}${attributeString}>`;
@@ -623,6 +659,7 @@ export class HTMLRenderer {
 
         return `<${tagName}${attributeString}>${text}${children}</${tagName}>`;
     }
+
 
     private isValidTagName(name: string): boolean {
         return /^[a-z][a-z0-9-]*$/i.test(name);

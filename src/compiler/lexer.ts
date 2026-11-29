@@ -242,6 +242,7 @@ export class Lexer {
 
             "{": TokenType.LeftBrace,
             "}": TokenType.RightBrace,
+            ":": TokenType.Colon,
 
             "=": TokenType.Equals,
             "+": TokenType.Plus,

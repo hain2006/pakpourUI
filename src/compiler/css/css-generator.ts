@@ -1,6 +1,7 @@
 
 import type {
     IRProgram,
+    IRPage,
     IRLayout
 } from "../ir/ir";
 
@@ -26,6 +27,18 @@ export class CSSGenerator {
                 this.processNodes(page.children);
             }
         }
+
+        return {
+            css: this.rules.join("\n"),
+            layoutClasses: new Map(this.layoutClasses)
+        };
+    }
+
+    public generatePage(page: IRPage): CSSGenerationResult {
+        this.layoutClasses.clear();
+        this.rules = [];
+
+        this.processNodes(page.children);
 
         return {
             css: this.rules.join("\n"),
