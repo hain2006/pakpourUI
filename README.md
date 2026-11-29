@@ -6,7 +6,7 @@ pakpourUI is an experimental, independent UI programming language and compiler b
 
 It explores a new approach to building websites and interactive web applications through a custom, readable programming language. Developers describe interfaces using `.pui` source files, which are processed through a dedicated compiler architecture.
 
-pakpourUI has its own syntax, lexer, parser, semantic analyzer, intermediate representation, JavaScript code generator, HTML renderer, and reactive runtime.
+pakpourUI has its own syntax, lexer, parser, semantic analyzer, intermediate representation, JavaScript code generator, HTML renderer, CSS generator foundations, and reactive runtime.
 
 The long-term vision is to build a complete UI development ecosystem rather than another wrapper around an existing JavaScript framework.
 
@@ -21,7 +21,7 @@ Key principles:
 - **Independent Language:** A custom syntax and language specification.
 - **Compiler-First Architecture:** A dedicated compiler pipeline with semantic analysis and an intermediate representation.
 - **SEO-First Development:** Search engine optimization as a built-in language and compiler capability.
-- **HTML-First Rendering:** Generate semantic HTML containing essential page content.
+- **HTML-First Rendering:** Generate meaningful HTML containing essential page content.
 - **Reactive Runtime:** Build interactive interfaces using a lightweight signal-based reactive system.
 - **No Virtual DOM:** Explore direct DOM updates through reactive dependencies.
 - **Unified Development:** Use one language for websites and web applications.
@@ -65,7 +65,7 @@ A dedicated Intermediate Representation provides a common model for compiler bac
 
 Current IR capabilities include:
 
-- Program, site and page representation
+- Program, site, and page representation
 - Page scopes and symbols
 - SEO metadata representation
 - Layout and element representation
@@ -95,9 +95,9 @@ The IR-based JavaScript generator currently supports:
 - State assignments inside action handlers
 - Conditional code generation
 
-The existing AST-based generator and the newer IR-based generator are separate parts of the development architecture.
+The existing AST-based generator and the newer IR-based generator remain separate parts of the development architecture.
 
-**Current limitation:** The IR-based compiler pipeline is not yet fully integrated into the main build pipeline. Fully reactive conditional rendering is also a future development task.
+**Current limitation:** The IR-based compiler pipeline is not yet fully integrated into the main build pipeline. Fully reactive conditional rendering is also still under development.
 
 ### Reactive Runtime
 
@@ -136,7 +136,7 @@ The runtime is an early foundation for reactive UI rendering. More advanced life
 
 ### HTML Renderer
 
-The IR-based HTML Renderer generates complete HTML documents directly from `IRProgram`.
+The IR-based HTML Renderer accepts an `IRProgram` and generates complete HTML documents.
 
 Current capabilities include:
 
@@ -152,20 +152,36 @@ Current capabilities include:
 - HTML tag-name validation
 - Void element handling
 - HTML attribute rendering
-- Static attribute values
+- Static and dynamic attribute values
 - Boolean HTML attributes
 - Attribute-name validation
 - HTML escaping for text, metadata, and attribute values
 - Rejection of inline event-handler attributes
+- URL protocol validation and rejection of unsafe URLs
+- `srcset` validation and rendering
+- External stylesheet link rendering
 
-Supported basic SEO output:
+The renderer also supports a growing set of SEO and document metadata.
+
+**Current SEO output includes:**
 
 - Page title
 - Meta description
 - Canonical URL
 - Robots `noindex` directive
+- Open Graph metadata
+- Twitter Card metadata
+- JSON-LD structured data
+- Favicon metadata
+- Theme color metadata
 
-Dynamic HTML attributes are represented in the IR but are not yet supported by the static HTML Renderer.
+Dynamic text and attribute values can be evaluated using the renderer's initial state model. This does not mean that the generated static HTML is automatically reactive after page load.
+
+### CSS Generator
+
+A foundational CSS generator exists in the compiler architecture and has an automated test suite.
+
+CSS generation and its integration with the complete IR-based build pipeline remain under development.
 
 ---
 
@@ -255,7 +271,7 @@ The current architecture follows this conceptual pipeline:
               Semantic Model
                      |
                      v
-          Intermediate Representation
+       Intermediate Representation
                      |
              +-------+-------+
              |               |
@@ -269,7 +285,7 @@ The current architecture follows this conceptual pipeline:
                        Reactive Runtime
                              |
                              v
-                        DOM Updates
+                         DOM Updates
 ```
 
 The IR is intended to serve as a shared foundation for multiple compiler backends, including HTML, JavaScript, SEO, and CSS generation.
@@ -310,12 +326,13 @@ pakpourUI/
 │   │   ├── ir/
 │   │   │   ├── ir.ts
 │   │   │   ├── ir-builder.ts
-│   │   │   ├── ir-code-generator.ts
-│   │   │   └── ir-code-generator.test.ts
+│   │   │   └── ir-code-generator.ts
 │   │   │
-│   │   └── html/
-│   │       ├── html-renderer.ts
-│   │       └── html-renderer.test.ts
+│   │   ├── html/
+│   │   │   └── html-renderer.ts
+│   │   │
+│   │   └── css/
+│   │       └── css-generator.ts
 │   │
 │   ├── runtime/
 │   │   ├── index.ts
@@ -374,24 +391,25 @@ Latest verified local test status:
 
 | Component | Tests |
 |---|---:|
-| HTML Renderer | 29 |
-| IR Code Generator | 25 |
-| Semantic Analyzer | 18 |
+| HTML Renderer | 77 |
+| IR Code Generator | 26 |
+| Semantic Analyzer | 45 |
 | Reactive Runtime | 12 |
-| IR Builder | 10 |
+| IR Builder | 12 |
 | DOM Runtime | 9 |
+| CSS Generator | 9 |
 | Parser | 7 |
 | Lexer | 6 |
 | IR Code Generator Integration | 5 |
 | Scope Runtime | 4 |
 | Diagnostics | 3 |
-| **Total** | **128** |
+| **Total** | **215** |
 
 **Latest verified status:**
 
-- 128 tests passed
-- 11 test files passed
-- TypeScript validation completed without errors
+- 215 tests passed
+- 12 test files passed
+- TypeScript validation completed without errors using `npx tsc --noEmit`
 
 These results reflect the latest reported local test run and may change as new features and tests are added.
 
@@ -403,7 +421,7 @@ These results reflect the latest reported local test run and may change as new f
 |---|---|---|
 | v0.1 | Initial compiler prototype | Completed |
 | v0.2 | Language foundation, semantic analysis, IR, and runtime foundations | In progress |
-| v0.3 | HTML Renderer and SEO Engine | In progress |
+| v0.3 | HTML Renderer and SEO output | In progress |
 | v0.4 | Reactive rendering and hydration | Planned |
 | v0.5 | Components and routing | Planned |
 | v1.0 | Stable language, compiler, and development tools | Planned |
@@ -412,11 +430,7 @@ These results reflect the latest reported local test run and may change as new f
 
 Planned capabilities include:
 
-- Extended HTML generation
-- Open Graph metadata
-- Twitter Cards
-- Structured data (JSON-LD)
-- Dynamic HTML attributes
+- Further HTML generation improvements
 - SEO diagnostics during compilation
 - Sitemap generation
 - Semantic heading validation
@@ -427,10 +441,11 @@ Planned capabilities include:
 - Fully reactive conditional rendering
 - Component system
 - Routing
-- CSS generation
+- Complete CSS generation and integration
 - Accessibility diagnostics
 - Production build optimization
 - Developer tooling and CLI
+- Hydration and advanced lifecycle management
 
 These are roadmap goals, not claims about currently completed functionality.
 
@@ -442,7 +457,7 @@ These are roadmap goals, not claims about currently completed functionality.
 
 pakpourUI is actively evolving. Its language syntax, compiler architecture, and APIs may change during development.
 
-The current focus is strengthening the language foundation, Intermediate Representation, HTML rendering capabilities, SEO output, and reactive runtime before moving toward complete compiler integration.
+The current focus is strengthening the language foundation, Intermediate Representation, HTML rendering capabilities, SEO output, CSS generation foundations, and reactive runtime before moving toward complete compiler integration.
 
 ---
 

@@ -134,14 +134,19 @@ Each page has its own scope for state declarations.
 
 Defines page-level search metadata and indexing configuration.
 
-The current IR and HTML Renderer support basic metadata output:
+The current IR and HTML Renderer support:
 
 - Title
 - Description
 - Canonical URL
 - Robots indexing directive
+- Open Graph metadata
+- Twitter Card metadata
+- JSON-LD structured data
+- Favicon metadata
+- Theme color metadata
 
-More advanced SEO capabilities remain under development.
+These capabilities describe the current renderer's output support. A separate, complete SEO analysis engine is still planned.
 
 ### Layout
 
@@ -242,15 +247,16 @@ The IR Builder has a dedicated automated test suite.
 
 The IR-based JavaScript code generator currently supports:
 
+- JavaScript module generation
 - Page rendering functions
+- Page selection by page ID
 - State declarations
 - Expression generation
-- Layouts
-- Headings and paragraphs
+- DOM element creation
 - Text bindings
-- Elements
+- Event handling
 - Actions and navigation
-- Assignments
+- State assignments
 - Conditional code generation
 
 The existing AST-based generator remains in the project during the transition toward a unified IR-based architecture.
@@ -277,7 +283,7 @@ The current HTML Renderer accepts an `IRProgram` and generates complete HTML doc
 
 Current rendering capabilities include:
 
-- Document structure (`DOCTYPE`, `html`, `head`, and `body`)
+- Complete document structure (`DOCTYPE`, `html`, `head`, and `body`)
 - Standalone pages
 - Pages contained in sites
 - Headings
@@ -290,20 +296,23 @@ Current rendering capabilities include:
 
 ### 8.2 HTML Elements and Attributes
 
-The IR supports HTML element definitions with attributes.
+The renderer supports HTML element definitions with attributes.
 
-Current static HTML Renderer capabilities include:
+Current capabilities include:
 
 - Static attribute values
+- Dynamic string attribute values
+- Dynamic numeric attribute values
+- Dynamic boolean attribute values
+- Boolean HTML attributes
 - Attribute-name validation
 - HTML escaping for attribute values
-- Boolean HTML attributes
 - Void element handling
+- `srcset` rendering and validation
+- External stylesheet links
 - Rejection of inline event-handler attributes
 
-Dynamic attribute values have an IR representation, but the static HTML Renderer does not yet evaluate them.
-
-Dynamic attribute generation and runtime binding are planned for later integration with the JavaScript Generator and Runtime.
+Dynamic attribute values can be evaluated during static HTML generation using initial state values. This does not provide automatic reactive updates after the page has loaded.
 
 ### 8.3 Security Considerations
 
@@ -313,17 +322,19 @@ Current protections include:
 
 - Escaping HTML text content
 - Escaping metadata values
-- Escaping static attribute values
+- Escaping attribute values
 - Validating tag names
 - Validating attribute names
 - Rejecting inline event-handler attributes
-- Rejecting unsupported dynamic attributes in static rendering
+- Rejecting unsafe URL protocols
+- Validating URL values in relevant metadata fields
+- Validating `srcset` candidates and descriptors
 
 Further security validation will be required as the language gains additional HTML and dynamic rendering features.
 
 ---
 
-## 9. SEO Engine
+## 9. SEO and Document Metadata
 
 SEO is intended to be a first-class feature of pakpourUI.
 
@@ -335,21 +346,24 @@ The current HTML Renderer generates:
 - Meta descriptions
 - Canonical URLs
 - Robots `noindex` directives
+- Open Graph metadata
+- Twitter Cards
+- JSON-LD structured data
+- Favicon metadata
+- Theme color metadata
 
-The SEO metadata is represented in the IR and used by the HTML Renderer.
+The metadata is represented in the IR and consumed by the HTML Renderer.
 
 ### 9.2 Planned Capabilities
 
 Planned SEO features include:
 
-- Open Graph metadata
-- Twitter Cards
-- Structured data (JSON-LD)
 - Sitemap generation
 - Semantic heading validation
 - SEO diagnostics during compilation
 - Canonical URL management
 - Additional indexing directives
+- A more comprehensive SEO analysis engine
 
 ### 9.3 SEO Design Goals
 
@@ -415,8 +429,8 @@ The intended compiler pipeline is:
              +--------+--------+
              |        |        |
              v        v        v
-          HTML     JavaScript  SEO
-        Renderer   Generator  Engine
+           HTML   JavaScript   SEO
+         Renderer  Generator  Output
              |        |        |
              +--------+--------+
                       |
@@ -424,7 +438,7 @@ The intended compiler pipeline is:
                   Web Output
 ```
 
-A CSS Generator is also planned as a future backend.
+A CSS Generator is also part of the developing compiler architecture.
 
 ### Lexer
 
@@ -454,14 +468,14 @@ Provides a shared, structured representation for downstream generators.
 
 The target architecture includes HTML, JavaScript, SEO, and CSS generation.
 
-At present:
+Current implementation status:
 
 - The IR-based JavaScript Generator is implemented and tested.
-- The IR-based HTML Renderer is implemented and under active development.
-- Basic SEO metadata output is implemented in the HTML Renderer.
-- A separate, complete SEO Engine is still planned.
-- CSS generation remains planned.
-- Full integration into the main compiler pipeline remains planned.
+- The IR-based HTML Renderer is implemented and has an automated test suite.
+- Basic and extended document metadata output is implemented in the HTML Renderer.
+- A foundational CSS Generator exists and has an automated test suite.
+- A separate, complete SEO analysis engine is still planned.
+- Full integration into the main compiler/build pipeline remains planned.
 
 ---
 
@@ -515,34 +529,35 @@ The current runtime foundations do not yet constitute a complete reactive render
 
 ## 13. Testing and Verification
 
-Latest reported local test status:
+Latest verified local test status:
 
 | Test Suite | Tests |
 |---|---:|
-| HTML Renderer | 29 |
-| IR Code Generator | 25 |
-| Semantic Analyzer | 18 |
+| HTML Renderer | 77 |
+| IR Code Generator | 26 |
+| Semantic Analyzer | 45 |
 | Reactive Runtime | 12 |
-| IR Builder | 10 |
+| IR Builder | 12 |
 | DOM Runtime | 9 |
+| CSS Generator | 9 |
 | Parser | 7 |
 | Lexer | 6 |
 | IR Code Generator Integration | 5 |
 | Scope Runtime | 4 |
 | Diagnostics | 3 |
-| **Total** | **128** |
+| **Total** | **215** |
 
 Latest verified status:
 
-- 128 tests passed
-- 11 test files passed
+- 215 tests passed
+- 12 test files passed
 - TypeScript validation with `npx tsc --noEmit` completed without errors
 
 Run the checks locally:
 
 ```bash
-npx vitest run
 npx tsc --noEmit
+npx vitest run
 ```
 
 Test counts represent the latest reported development snapshot and will change as implementation progresses.
@@ -555,7 +570,7 @@ Test counts represent the latest reported development snapshot and will change a
 |---|---|---|
 | v0.1 | Initial compiler prototype | Completed |
 | v0.2 | Language foundation, semantic analysis, IR, and runtime foundations | In progress |
-| v0.3 | HTML Renderer and SEO Engine | In progress |
+| v0.3 | HTML Renderer and SEO output | In progress |
 | v0.4 | Reactive rendering and hydration | Planned |
 | v0.5 | Components and routing | Planned |
 | v1.0 | Stable language, compiler, and development tools | Planned |
@@ -578,6 +593,7 @@ The long-term goal is a complete ecosystem with its own:
 - Intermediate Representation
 - HTML and JavaScript backends
 - SEO Engine
+- CSS Generator
 - Reactive Runtime
 - Rendering architecture
 - Development tools
