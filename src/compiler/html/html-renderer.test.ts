@@ -2294,6 +2294,197 @@ describe("HTMLRenderer", () => {
             'application/ld+json'
         );
     });
+    it("should reject unsafe canonical URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        expect(() =>
+            renderer.render({
+                sites: [],
+                standalonePages: [{
+                    name: "Home",
+                    seo: {
+                        canonical: "javascript:alert(1)"
+                    },
+                    children: []
+                }]
+            } as unknown as IRProgram)
+        ).toThrow("Unsafe canonical URL");
+    });
+
+    it("should reject unsafe Open Graph URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        expect(() =>
+            renderer.render({
+                sites: [],
+                standalonePages: [{
+                    name: "Home",
+                    seo: {
+                        openGraph: {
+                            url: "javascript:alert(1)"
+                        }
+                    },
+                    children: []
+                }]
+            } as unknown as IRProgram)
+        ).toThrow("Unsafe Open Graph URL");
+    });
+
+    it("should reject unsafe Open Graph image URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        expect(() =>
+            renderer.render({
+                sites: [],
+                standalonePages: [{
+                    name: "Home",
+                    seo: {
+                        openGraph: {
+                            image: "data:text/html,<script>alert(1)</script>"
+                        }
+                    },
+                    children: []
+                }]
+            } as unknown as IRProgram)
+        ).toThrow("Unsafe Open Graph image URL");
+    });
+
+    it("should reject unsafe Twitter image URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        expect(() =>
+            renderer.render({
+                sites: [],
+                standalonePages: [{
+                    name: "Home",
+                    seo: {
+                        twitter: {
+                            image: "javascript:alert(1)"
+                        }
+                    },
+                    children: []
+                }]
+            } as unknown as IRProgram)
+        ).toThrow("Unsafe Twitter image URL");
+    });
+
+    it("should reject unsafe favicon URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        expect(() =>
+            renderer.render({
+                sites: [],
+                standalonePages: [{
+                    name: "Home",
+                    seo: {
+                        favicon: "vbscript:alert(1)"
+                    },
+                    children: []
+                }]
+            } as unknown as IRProgram)
+        ).toThrow("Unsafe favicon URL");
+    });
+
+    it("should allow safe canonical URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        const result = renderer.render({
+            sites: [],
+            standalonePages: [{
+                name: "Home",
+                seo: {
+                    canonical: "https://example.com/page"
+                },
+                children: []
+            }]
+        } as unknown as IRProgram);
+
+        expect(result[0]!.html).toContain(
+            'href="https://example.com/page"'
+        );
+    });
+
+    it("should allow relative favicon URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        const result = renderer.render({
+            sites: [],
+            standalonePages: [{
+                name: "Home",
+                seo: {
+                    favicon: "/favicon.ico"
+                },
+                children: []
+            }]
+        } as unknown as IRProgram);
+
+        expect(result[0]!.html).toContain(
+            'href="/favicon.ico"'
+        );
+    });
+
+    it("should allow safe Open Graph image URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        const result = renderer.render({
+            sites: [],
+            standalonePages: [{
+                name: "Home",
+                seo: {
+                    openGraph: {
+                        image: "https://example.com/images/preview.jpg"
+                    }
+                },
+                children: []
+            }]
+        } as unknown as IRProgram);
+
+        expect(result[0]!.html).toContain(
+            'content="https://example.com/images/preview.jpg"'
+        );
+    });
+
+    it("should allow safe Twitter image URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        const result = renderer.render({
+            sites: [],
+            standalonePages: [{
+                name: "Home",
+                seo: {
+                    twitter: {
+                        image: "/images/twitter-card.jpg"
+                    }
+                },
+                children: []
+            }]
+        } as unknown as IRProgram);
+
+        expect(result[0]!.html).toContain(
+            'content="/images/twitter-card.jpg"'
+        );
+    });
+
+    it("should allow safe Open Graph URLs", () => {
+        const renderer = new TestHTMLRenderer();
+
+        const result = renderer.render({
+            sites: [],
+            standalonePages: [{
+                name: "Home",
+                seo: {
+                    openGraph: {
+                        url: "https://example.com"
+                    }
+                },
+                children: []
+            }]
+        } as unknown as IRProgram);
+
+        expect(result[0]!.html).toContain(
+            'content="https://example.com"'
+        );
+    });
 
 
 

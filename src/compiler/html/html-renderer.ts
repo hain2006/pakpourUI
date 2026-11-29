@@ -119,6 +119,10 @@ export class HTMLRenderer {
         }
 
         if (seo?.canonical) {
+            if (!this.isSafeURL(seo.canonical)) {
+                throw new Error("Unsafe canonical URL");
+            }
+
             parts.push(
                 `<link rel="canonical" href="${this.escapeHTML(seo.canonical)}">`
             );
@@ -143,6 +147,13 @@ export class HTMLRenderer {
                 ["og:site_name", og.siteName],
                 ["og:locale", og.locale]
             ];
+            if (og.url && !this.isSafeURL(og.url)) {
+                throw new Error("Unsafe Open Graph URL");
+            }
+
+            if (og.image && !this.isSafeURL(og.image)) {
+                throw new Error("Unsafe Open Graph image URL");
+            }
 
             for (const [property, content] of openGraphMetadata) {
                 if (content !== undefined && content !== "") {
@@ -166,6 +177,9 @@ export class HTMLRenderer {
                 ["twitter:site", twitter.site],
                 ["twitter:creator", twitter.creator]
             ];
+            if (twitter.image && !this.isSafeURL(twitter.image)) {
+                throw new Error("Unsafe Twitter image URL");
+            }
 
             for (const [name, content] of twitterMetadata) {
                 if (content !== undefined && content !== "") {
@@ -177,6 +191,10 @@ export class HTMLRenderer {
         }
         // Favicon
         if (seo?.favicon) {
+            if (!this.isSafeURL(seo.favicon)) {
+                throw new Error("Unsafe favicon URL");
+            }
+
             parts.push(
                 `<link rel="icon" href="${this.escapeHTML(seo.favicon)}">`
             );
