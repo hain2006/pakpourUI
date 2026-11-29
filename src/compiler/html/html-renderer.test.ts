@@ -419,7 +419,11 @@ describe("HTMLRenderer", () => {
         });
 
         expect(result[0]!.html).toContain(
-            'style="display: flex; flex-direction: column;"'
+            'class="pui-layout-1"'
+        );
+
+        expect(result[0]!.html).toContain(
+            'flex-direction: column;'
         );
         expect(result[0]!.html).toContain("<h1>Title</h1>");
         expect(result[0]!.html).toContain("<p>Description</p>");
@@ -462,7 +466,11 @@ describe("HTMLRenderer", () => {
         });
 
         expect(result[0]!.html).toContain(
-            'style="display: flex; flex-direction: row;"'
+            'class="pui-layout-1"'
+        );
+
+        expect(result[0]!.html).toContain(
+            'flex-direction: row;'
         );
         expect(result[0]!.html).toContain("<h2>First</h2>");
     });
@@ -751,11 +759,27 @@ describe("HTMLRenderer", () => {
         });
 
         expect(result[0]!.html).toContain(
-            '<div style="display: flex; flex-direction: column;">'
+            '<div class="pui-layout-1">'
         );
 
         expect(result[0]!.html).toContain(
-            '<div style="display: flex; flex-direction: row;">'
+            '<div class="pui-layout-2">'
+        );
+
+        expect(result[0]!.html).toContain(
+            'flex-direction: column;'
+        );
+
+        expect(result[0]!.html).toContain(
+            'flex-direction: row;'
+        );
+
+        expect(result[0]!.html).toContain(
+            '<div class="pui-layout-2">'
+        );
+
+        expect(result[0]!.html).toContain(
+            'flex-direction: row;'
         );
 
         expect(result[0]!.html).toContain(
@@ -2483,6 +2507,63 @@ describe("HTMLRenderer", () => {
 
         expect(result[0]!.html).toContain(
             'content="https://example.com"'
+        );
+    });
+    it("should generate independent CSS for multiple pages", () => {
+        const renderer = new TestHTMLRenderer();
+
+        const result = renderer.render({
+            sites: [],
+            standalonePages: [
+                {
+                    type: "IRPage",
+                    name: "Home",
+                    children: [
+                        {
+                            type: "IRLayout",
+                            direction: "vertical",
+                            children: []
+                        }
+                    ]
+                },
+                {
+                    type: "IRPage",
+                    name: "About",
+                    children: [
+                        {
+                            type: "IRLayout",
+                            direction: "horizontal",
+                            children: []
+                        }
+                    ]
+                }
+            ]
+        });
+
+        expect(result).toHaveLength(2);
+
+        expect(result[0]!.html).toContain(
+            "flex-direction: column;"
+        );
+
+        expect(result[0]!.html).not.toContain(
+            "flex-direction: row;"
+        );
+
+        expect(result[1]!.html).toContain(
+            "flex-direction: row;"
+        );
+
+        expect(result[1]!.html).not.toContain(
+            "flex-direction: column;"
+        );
+
+        expect(result[0]!.html).toContain(
+            'class="pui-layout-1"'
+        );
+
+        expect(result[1]!.html).toContain(
+            'class="pui-layout-1"'
         );
     });
 

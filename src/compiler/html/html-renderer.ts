@@ -11,6 +11,7 @@ import type {
     IRElement,
     IRExpression
 } from "../ir/ir";
+import { CSSGenerator } from "../css/css-generator";
 
 export type HTMLRenderResult = {
     siteName?: string;
@@ -20,6 +21,9 @@ export type HTMLRenderResult = {
 
 export class HTMLRenderer {
     private stateValues = new Map<string, unknown>();
+    private cssGenerator = new CSSGenerator();
+    private layoutClasses = new Map<string, string>();
+    private generatedCSS = "";
     private readonly voidElements = new Set([
         "area",
         "base",
@@ -72,6 +76,7 @@ export class HTMLRenderer {
         return results;
     }
 
+
     private renderPage(page: IRPage): string {
         this.stateValues.clear();
 
@@ -81,11 +86,20 @@ export class HTMLRenderer {
 
         for (const state of states) {
             const value = this.evaluateExpression(state.initialValue);
-
             this.stateValues.set(state.symbolId, value);
         }
-        const head = this.renderHead(page);
 
+        const cssResult = this.cssGenerator.generate({
+            type: "IRProgram",
+            id: `css-program-${page.id}`,
+            sites: [],
+            standalonePages: [page]
+        });
+
+        this.layoutClasses = cssResult.layoutClasses;
+        this.generatedCSS = cssResult.css;
+
+        const head = this.renderHead(page);
         const body = this.renderBody(page);
 
         return [
@@ -100,6 +114,7 @@ export class HTMLRenderer {
             "</html>"
         ].join("\n");
     }
+
 
 
     private renderHead(page: IRPage): string {
@@ -225,6 +240,12 @@ export class HTMLRenderer {
                     `<script type="application/ld+json">${json}</script>`
                 );
             }
+        }
+
+        if (this.generatedCSS) {
+            parts.push(
+                `<style>\n${this.generatedCSS}\n</style>`
+            );
         }
 
         return parts.join("\n");
@@ -429,13 +450,16 @@ export class HTMLRenderer {
             .map(child => this.renderLayoutNode(child))
             .join("\n");
 
-        const direction =
-            node.direction === "horizontal" ? "row" : "column";
+        const className = this.layoutClasses.get(node.id);
+
+        if (!className) {
+            throw new Error(
+                `Missing CSS class for layout: ${node.id}`
+            );
+        }
 
         return [
-            '<div style="display: flex;',
-            ` flex-direction: ${direction};`,
-            '">',
+            `<div class="${className}">`,
             children,
             "</div>"
         ].join("");
