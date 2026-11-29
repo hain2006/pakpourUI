@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import os from "node:os";
+
 import { Lexer } from "../lexer";
 import { Parser } from "../parser";
 import { SemanticAnalyzer } from "../semantic";
@@ -7,6 +10,11 @@ import { IRBuilder } from "../ir/ir-builder";
 import { CSSGenerator } from "../css/css-generator";
 import { IRCodeGenerator } from "../ir/ir-code-generator";
 import { HTMLRenderer } from "../html/html-renderer";
+
+import type {
+    IRPage,
+    IRProgram
+} from "../ir/ir";
 
 export type BuildPipelineOptions = {
     outputDir?: string;
@@ -21,170 +29,449 @@ export type BuildPipelineResult = {
     diagnostics: string[];
 };
 
+type PageBuildEntry = {
+    page: IRPage;
+    siteName?: string;
+    siteDirectory?: string;
+    cssFileName: string;
+    htmlRelativePath: string;
+};
+
 export class BuildPipeline {
     constructor(
         private readonly options: BuildPipelineOptions = {}
     ) { }
 
     public build(source: string): BuildPipelineResult {
-        const lexer = new Lexer(source);
-        const tokens = lexer.tokenize();
-
-        const parser = new Parser(tokens);
-        const ast = parser.parse();
-
-        const analyzer = new SemanticAnalyzer();
-        const semanticDiagnostics = analyzer.analyze(ast);
-        if (semanticDiagnostics.hasErrors) {
-            return {
-                success: false,
-                outputDir: this.options.outputDir ?? "dist",
-                generatedFiles: [],
-                diagnostics: semanticDiagnostics.getAll().map(
-                    diagnostic =>
-                        `${diagnostic.severity.toUpperCase()} ${diagnostic.code}: ${diagnostic.message}`
-                )
-            };
-        }
-        const irBuilder = new IRBuilder(
-            analyzer.getSemanticModel()
-        );
-
-        const ir = irBuilder.build(ast);
-
-        const cssGenerator = new CSSGenerator();
-
-        const pages = [
-            ...ir.standalonePages,
-            ...ir.sites.flatMap(site => site.pages)
-        ];
-
-        const routeMap = new Map<string, string>();
-
-        for (const page of pages) {
-            const route = page.route ?? "/";
-
-            const existingPage = routeMap.get(route);
-
-            if (existingPage) {
-                return {
-                    success: false,
-                    outputDir: this.options.outputDir ?? "dist",
-                    generatedFiles: [],
-                    diagnostics: [
-                        `Duplicate route '${route}' between pages '${existingPage}' and '${page.name}'`
-                    ]
-                };
-            }
-
-            routeMap.set(route, page.name);
-        }
-
-        const pageCSS = pages.map(page => ({
-            page,
-            result: cssGenerator.generatePage(page)
-        }));
-        const layoutClasses = new Map<string, string>();
-
-        for (const item of pageCSS) {
-            for (const [nodeId, className] of item.result.layoutClasses) {
-                layoutClasses.set(nodeId, className);
-            }
-        }
-        const codeGenerator = new IRCodeGenerator();
-
-        const javascript = codeGenerator.generate(
-            ir,
-            layoutClasses
-        );
-
-
-        const htmlResults = pageCSS.map(item => {
-            const route = item.page.route ?? "/";
-
-            const segments = route.split("/").filter(Boolean);
-
-            const cssFileName = segments.length === 0
-                ? "index"
-                : segments
-                    .map(segment => encodeURIComponent(segment))
-                    .join("~");
-
-            const publicPath = (this.options.publicPath ?? "")
-                .replace(/\/+$/u, "");
-
-            const stylesheetHref =
-                `${publicPath}/assets/css/${cssFileName}.css`;
-
-            const renderer = new HTMLRenderer(
-                item.result.layoutClasses,
-                item.result.css,
-                stylesheetHref
-            );
-
-            const pageProgram = {
-                type: "IRProgram" as const,
-                id: ir.id,
-                sites: [],
-                standalonePages: [item.page]
-            };
-
-            const html = renderer.render(pageProgram)[0]!;
-
-            const htmlRelativePath = segments.length === 0
-                ? "index.html"
-                : path.join(...segments, "index.html");
-
-            return {
-                html,
-                css: item.result.css,
-                cssFileName,
-                htmlRelativePath
-            };
-        });
-
         const outputDir = path.resolve(
             this.options.outputDir ?? "dist"
         );
 
-        const generatedFiles: string[] = [];
+        try {
+            // 1. Lexical analysis
+            const lexer = new Lexer(source);
+            const tokens = lexer.tokenize();
 
-        for (const item of htmlResults) {
-            const htmlPath = path.join(
-                outputDir,
-                item.htmlRelativePath
+            // 2. Parsing
+            const parser = new Parser(tokens);
+            const ast = parser.parse();
+
+            // 3. Semantic analysis
+            const analyzer = new SemanticAnalyzer();
+            const semanticDiagnostics = analyzer.analyze(ast);
+
+            const diagnostics = semanticDiagnostics.getAll().map(
+                diagnostic =>
+                    `${diagnostic.severity.toUpperCase()} ${diagnostic.code}: ${diagnostic.message}`
             );
 
-            const cssPath = path.join(
-                outputDir,
-                "assets",
-                "css",
-                `${item.cssFileName}.css`
+            if (semanticDiagnostics.hasErrors) {
+                return this.failure(outputDir, diagnostics);
+            }
+
+            // 4. AST -> IR
+            const irBuilder = new IRBuilder(
+                analyzer.getSemanticModel()
             );
 
-            fs.mkdirSync(path.dirname(htmlPath), {
+            const ir = irBuilder.build(ast);
+
+            // 5. Collect pages and validate routes
+            const entries = this.createPageEntries(ir);
+
+            // 6. Generate CSS for every page
+            const cssGenerator = new CSSGenerator();
+            const layoutClasses = new Map<string, string>();
+
+            const cssResults = entries.map((entry, index) => {
+                const result = cssGenerator.generatePage(entry.page);
+
+                for (const [nodeId, className] of result.layoutClasses) {
+                    if (layoutClasses.has(nodeId)) {
+                        throw new Error(
+                            `Duplicate IR layout node ID: '${nodeId}'`
+                        );
+                    }
+
+                    layoutClasses.set(nodeId, className);
+                }
+
+                return {
+                    entry,
+                    index,
+                    css: result.css,
+                    layoutClasses: result.layoutClasses
+                };
+            });
+
+            // 7. Generate shared JavaScript
+            const codeGenerator = new IRCodeGenerator();
+
+            const javascript = codeGenerator.generate(
+                ir,
+                layoutClasses
+            );
+
+            // 8. Generate HTML for each page
+            const publicPath = (this.options.publicPath ?? "")
+                .replace(/\/+$/u, "");
+
+            const htmlResults = cssResults.map(item => {
+                const stylesheetHref =
+                    `${publicPath}/assets/css/${item.entry.cssFileName}`;
+
+                const renderer = new HTMLRenderer(
+                    item.layoutClasses,
+                    item.css,
+                    stylesheetHref
+                );
+
+                const pageProgram: IRProgram = {
+                    type: "IRProgram",
+                    id: ir.id,
+                    sites: [],
+                    standalonePages: [item.entry.page]
+                };
+
+                const rendered = renderer.render(pageProgram)[0];
+
+                if (!rendered) {
+                    throw new Error(
+                        `HTML renderer returned no output for page '${item.entry.page.name}'`
+                    );
+                }
+
+                return {
+                    html: rendered.html,
+                    css: item.css,
+                    cssFileName: item.entry.cssFileName,
+                    htmlRelativePath: item.entry.htmlRelativePath
+                };
+            });
+
+            // 9. Compile runtime TypeScript modules
+            const runtimeFiles = this.compileRuntime();
+
+            // 10. Write generated output
+            const generatedFiles: string[] = [];
+
+            fs.mkdirSync(outputDir, {
                 recursive: true
             });
 
-            fs.mkdirSync(path.dirname(cssPath), {
-                recursive: true
+            for (const item of htmlResults) {
+                const htmlPath = path.join(
+                    outputDir,
+                    item.htmlRelativePath
+                );
+
+                const cssPath = path.join(
+                    outputDir,
+                    "assets",
+                    "css",
+                    item.cssFileName
+                );
+
+                fs.mkdirSync(path.dirname(htmlPath), {
+                    recursive: true
+                });
+
+                fs.mkdirSync(path.dirname(cssPath), {
+                    recursive: true
+                });
+
+                fs.writeFileSync(
+                    htmlPath,
+                    item.html,
+                    "utf-8"
+                );
+
+                fs.writeFileSync(
+                    cssPath,
+                    item.css,
+                    "utf-8"
+                );
+
+                generatedFiles.push(htmlPath, cssPath);
+            }
+
+            const appPath = path.join(outputDir, "app.js");
+
+            fs.writeFileSync(
+                appPath,
+                javascript,
+                "utf-8"
+            );
+
+            generatedFiles.push(appPath);
+
+            for (const runtimeFile of runtimeFiles) {
+                const destination = path.join(
+                    outputDir,
+                    runtimeFile.relativePath
+                );
+
+                fs.mkdirSync(path.dirname(destination), {
+                    recursive: true
+                });
+
+                fs.writeFileSync(
+                    destination,
+                    runtimeFile.content,
+                    "utf-8"
+                );
+
+                generatedFiles.push(destination);
+            }
+
+            return {
+                success: true,
+                outputDir,
+                generatedFiles,
+                diagnostics
+            };
+        } catch (error) {
+            const message = error instanceof Error
+                ? error.message
+                : String(error);
+
+            const sourceName = this.options.sourceFileName
+                ? ` in '${this.options.sourceFileName}'`
+                : "";
+
+            return this.failure(
+                outputDir,
+                [`BUILD_ERROR${sourceName}: ${message}`]
+            );
+        }
+    }
+
+    private failure(
+        outputDir: string,
+        diagnostics: string[]
+    ): BuildPipelineResult {
+        return {
+            success: false,
+            outputDir,
+            generatedFiles: [],
+            diagnostics
+        };
+    }
+
+    private createPageEntries(
+        ir: IRProgram
+    ): PageBuildEntry[] {
+        const entries: PageBuildEntry[] = [];
+
+        const validateRoutes = (
+            pages: readonly IRPage[],
+            scopeName: string
+        ): void => {
+            const routes = new Map<string, string>();
+
+            for (const page of pages) {
+                const route = page.route ?? "/";
+                const existing = routes.get(route);
+
+                if (existing) {
+                    throw new Error(
+                        `Duplicate route '${route}' in ${scopeName}: pages '${existing}' and '${page.name}'`
+                    );
+                }
+
+                routes.set(route, page.name);
+            }
+        };
+
+        // Standalone pages share one route namespace.
+        validateRoutes(
+            ir.standalonePages,
+            "standalone pages"
+        );
+
+        ir.standalonePages.forEach((page, index) => {
+            entries.push({
+                page,
+                cssFileName: `page-${index}.css`,
+                htmlRelativePath: this.routeToHTMLPath(page.route)
+            });
+        });
+
+        // Each site has its own route namespace and output directory.
+        ir.sites.forEach((site, siteIndex) => {
+            validateRoutes(
+                site.pages,
+                `site '${site.name}'`
+            );
+
+            const siteSlug = this.createSiteSlug(
+                site.name,
+                siteIndex
+            );
+
+            site.pages.forEach((page, pageIndex) => {
+                entries.push({
+                    page,
+                    siteName: site.name,
+                    siteDirectory: path.join("sites", siteSlug),
+                    cssFileName: `site-${siteIndex}-page-${pageIndex}.css`,
+                    htmlRelativePath: path.join(
+                        "sites",
+                        siteSlug,
+                        this.routeToHTMLPath(page.route)
+                    )
+                });
+            });
+        });
+
+        return entries;
+    }
+
+    private routeToHTMLPath(route?: string): string {
+        const normalizedRoute = route ?? "/";
+        const segments = normalizedRoute
+            .split("/")
+            .filter(Boolean)
+            .map(segment => {
+                const decoded = decodeURIComponent(segment);
+
+                if (
+                    decoded === "." ||
+                    decoded === ".." ||
+                    decoded.includes("/") ||
+                    decoded.includes("\\")
+                ) {
+                    throw new Error(
+                        `Invalid route segment '${segment}'`
+                    );
+                }
+
+                return decoded;
             });
 
-            fs.writeFileSync(htmlPath, item.html.html, "utf-8");
-            fs.writeFileSync(cssPath, item.css, "utf-8");
+        return segments.length === 0
+            ? "index.html"
+            : path.join(...segments, "index.html");
+    }
 
-            generatedFiles.push(
-                htmlPath,
-                cssPath
+    private createSiteSlug(
+        name: string,
+        index: number
+    ): string {
+        const slug = name
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/gu, "-")
+            .replace(/^-+|-+$/gu, "");
+
+        return `${slug || "site"}-${index + 1}`;
+    }
+
+    private compileRuntime(): Array<{
+        relativePath: string;
+        content: string;
+    }> {
+        const projectRoot = process.cwd();
+
+        const runtimeEntry = path.resolve(
+            projectRoot,
+            "src",
+            "runtime.ts"
+        );
+
+        if (!fs.existsSync(runtimeEntry)) {
+            throw new Error(
+                `Runtime entry file not found: ${runtimeEntry}`
             );
         }
 
+        const tempDir = fs.mkdtempSync(
+            path.join(os.tmpdir(), "pakpourui-runtime-")
+        );
 
-        return {
-            success: true,
-            outputDir,
-            generatedFiles,
-            diagnostics: []
-        };
+        try {
+            const compilerPath = path.resolve(
+                projectRoot,
+                "node_modules",
+                "typescript",
+                "bin",
+                "tsc"
+            );
+
+            const result = spawnSync(
+                process.execPath,
+                [
+                    compilerPath,
+                    runtimeEntry,
+                    "--target", "ES2022",
+                    "--module", "ES2022",
+                    "--moduleResolution", "Bundler",
+                    "--outDir", tempDir,
+                    "--rootDir", path.resolve(projectRoot, "src"),
+                    "--skipLibCheck",
+                    "--lib", "ES2022,DOM",
+                    "--ignoreConfig"
+                ],
+                {
+                    cwd: projectRoot,
+                    encoding: "utf-8",
+                    windowsHide: true
+                }
+            );
+
+            if (result.error) {
+                throw result.error;
+            }
+
+            if (result.status !== 0) {
+                throw new Error(
+                    `Runtime compilation failed:\n${result.stdout}\n${result.stderr}`
+                );
+            }
+
+            const files = [
+                {
+                    relativePath: "runtime.js",
+                    sourcePath: path.join(tempDir, "runtime.js")
+                },
+                {
+                    relativePath: path.join("runtime", "index.js"),
+                    sourcePath: path.join(tempDir, "runtime", "index.js")
+                },
+                {
+                    relativePath: path.join("runtime", "reactive.js"),
+                    sourcePath: path.join(tempDir, "runtime", "reactive.js")
+                },
+                {
+                    relativePath: path.join("runtime", "scope.js"),
+                    sourcePath: path.join(tempDir, "runtime", "scope.js")
+                },
+                {
+                    relativePath: path.join("runtime", "dom.js"),
+                    sourcePath: path.join(tempDir, "runtime", "dom.js")
+                }
+            ];
+
+            return files.map(file => {
+                if (!fs.existsSync(file.sourcePath)) {
+                    throw new Error(
+                        `Compiled runtime file not found: ${file.sourcePath}`
+                    );
+                }
+
+                return {
+                    relativePath: file.relativePath,
+                    content: fs.readFileSync(
+                        file.sourcePath,
+                        "utf-8"
+                    )
+                };
+            });
+        } finally {
+            fs.rmSync(tempDir, {
+                recursive: true,
+                force: true
+            });
+        }
     }
 }
