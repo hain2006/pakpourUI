@@ -230,6 +230,8 @@ export class IRCodeGenerator {
 
                     this.generateChildren(child.children, element);
                     break;
+
+
                 }
 
                 case "IRHeading": {
@@ -462,7 +464,11 @@ export class IRCodeGenerator {
                         );
                     }
 
-                    this.generateHydrationChildren(child.children);
+                    if (child.name.toLowerCase() === "button") {
+                        this.generateElementAction(element, child.children);
+                    } else {
+                        this.generateHydrationChildren(child.children);
+                    }
                     break;
                 }
 
@@ -622,6 +628,55 @@ export class IRCodeGenerator {
         });
 
         return `() => \`${segments.join("")}\``;
+    }
+
+    private generateElementAction(
+        element: string,
+        children: IRPageContent[]
+    ): void {
+        const assignments = children.filter(
+            child => child.type === "IRAssignment"
+        );
+
+        if (assignments.length === 0) {
+            return;
+        }
+
+        const handler = `handler${this.elementCounter++}`;
+
+        this.emit(`  const ${handler} = () => {`);
+
+        for (const assignment of assignments) {
+            if (assignment.type !== "IRAssignment") {
+                continue;
+            }
+
+            const variableName = this.stateVariables.get(
+                assignment.symbolId
+            );
+
+            if (!variableName) {
+                throw new Error(
+                    `Unknown state symbol: ${assignment.symbolId}`
+                );
+            }
+
+            const value = this.generateExpression(assignment.value);
+
+            this.emit(
+                `    ${variableName}.value = ${value};`
+            );
+        }
+
+        this.emit("  };");
+
+        this.emit(
+            `  ${element}.addEventListener("click", ${handler});`
+        );
+
+        this.emit(
+            `  onCleanup(() => ${element}.removeEventListener("click", ${handler}));`
+        );
     }
 
     private generateAction(
