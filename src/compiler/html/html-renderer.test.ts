@@ -77,6 +77,16 @@ class TestHTMLRenderer extends HTMLRenderer {
                 );
             }
 
+            html = html.replace(
+                /\sdata-pui-text-id="[^"]*"/g,
+                ""
+            );
+
+            html = html.replace(
+                /<!--pui:(?:condition|text):[a-zA-Z0-9_-]+:(?:start|end)-->/g,
+                ""
+            );
+
             return {
                 ...result,
                 html
@@ -2649,5 +2659,6 @@ describe("HTMLRenderer", () => {
             );
         }).toThrow("Unsafe stylesheet URL");
     });
+    
 
 });

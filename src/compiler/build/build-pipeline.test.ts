@@ -365,4 +365,55 @@ describe("BuildPipeline", () => {
             "/my-app/assets/css/"
         );
     });
+    it("should reject output paths outside output directory", () => {
+        const pipeline = new BuildPipeline();
+
+        expect(() =>
+            (pipeline as any).resolveOutputPath(
+                "dist",
+                "../outside.txt"
+            )
+        ).toThrow("Output path escapes output directory");
+    });
+
+    it("should reject absolute output paths", () => {
+        const pipeline = new BuildPipeline();
+
+        expect(() =>
+            (pipeline as any).resolveOutputPath(
+                "dist",
+                path.resolve("outside.txt")
+            )
+        ).toThrow("Invalid output path");
+    });
+
+    it("should reject output path equal to output directory", () => {
+        const pipeline = new BuildPipeline();
+
+        expect(() =>
+            (pipeline as any).resolveOutputPath(
+                "dist",
+                "."
+            )
+        ).toThrow("Output path escapes output directory");
+    });
+
+    it("should allow nested output paths", () => {
+        const pipeline = new BuildPipeline();
+
+        const result = (pipeline as any).resolveOutputPath(
+            "dist",
+            path.join("sites", "main-1", "about", "index.html")
+        );
+
+        expect(result).toBe(
+            path.resolve(
+                "dist",
+                "sites",
+                "main-1",
+                "about",
+                "index.html"
+            )
+        );
+    });
 });

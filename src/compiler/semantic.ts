@@ -1,3 +1,7 @@
+import {
+    normalizePageRoute,
+    isValidPageRoute
+} from "./page-route.js";
 
 import type {
     ProgramNode,
@@ -134,113 +138,48 @@ export class SemanticAnalyzer {
         return symbol;
     }
 
-    private createPageRoute(name: string, route?: string): string {
-        if (route !== undefined) {
-            let normalizedRoute = route.trim().toLowerCase();
+  private validateAndStorePageRoute(
+    page: SitePageNode | PageNode,
+    routes: Map<string, SitePageNode | PageNode>
+): void {
+    const route = normalizePageRoute(page.name, page.route);
 
-            if (!normalizedRoute.startsWith("/")) {
-                normalizedRoute = `/${normalizedRoute}`;
-            }
-
-            if (
-                normalizedRoute !== "/" &&
-                !normalizedRoute.endsWith("/")
-            ) {
-                normalizedRoute += "/";
-            }
-
-            return normalizedRoute;
-        }
-
-        const slug = name
-            .trim()
-            .toLowerCase()
-            .replace(/\s+/gu, "-");
-
-        if (slug === "home") {
-            return "/";
-        }
-
-        return `/${slug}/`;
-    }
-    private isValidPageRoute(route: string): boolean {
-        if (!route.startsWith("/") || route.startsWith("//")) {
-            return false;
-        }
-
-        if (
-            route.includes("\\") ||
-            route.includes("?") ||
-            route.includes("#") ||
-            /[\u0000-\u001F\u007F]/u.test(route)
-        ) {
-            return false;
-        }
-
-        if (route !== "/" && !route.endsWith("/")) {
-            return false;
-        }
-
-        if (route === "/") {
-            return true;
-        }
-
-        const segments = route.split("/").slice(1, -1);
-
-        if (segments.length === 0) {
-            return false;
-        }
-
-        const validSegmentPattern = /^[\p{L}\p{N}_-]+$/u;
-
-        return segments.every(segment =>
-            validSegmentPattern.test(segment)
-        );
+    if (!isValidPageRoute(route)) {
+        this.diagnostics.report({
+            code: "PUI2001",
+            message: `Invalid page route: ${route}`,
+            severity: "error",
+            category: "semantic",
+            ...(page.routeSpan && {
+                line: page.routeSpan.start.line,
+                column: page.routeSpan.start.column
+            })
+        });
+        return;
     }
 
-    private validateAndStorePageRoute(
-        page: SitePageNode | PageNode,
-        routes: Map<string, SitePageNode | PageNode>
-    ): void {
-        const route = this.createPageRoute(page.name, page.route);
-
-        if (!this.isValidPageRoute(route)) {
-            this.diagnostics.report({
-                code: "PUI2001",
-                message: `Invalid page route: ${route}`,
-                severity: "error",
-                category: "semantic",
-                ...(page.routeSpan && {
-                    line: page.routeSpan.start.line,
-                    column: page.routeSpan.start.column
-                })
-            });
-            return;
-        }
-
-        if (routes.has(route)) {
-            this.diagnostics.report({
-                code: "PUI2002",
-                message: `Duplicate page route: ${route}`,
-                severity: "error",
-                category: "semantic",
-                ...(page.routeSpan && {
-                    line: page.routeSpan.start.line,
-                    column: page.routeSpan.start.column
-                })
-            });
-            return;
-        }
-
-        routes.set(route, page);
-        this.semanticModel.setPageRoute(page, route);
+    if (routes.has(route)) {
+        this.diagnostics.report({
+            code: "PUI2002",
+            message: `Duplicate page route: ${route}`,
+            severity: "error",
+            category: "semantic",
+            ...(page.routeSpan && {
+                line: page.routeSpan.start.line,
+                column: page.routeSpan.start.column
+            })
+        });
+        return;
     }
+
+    routes.set(route, page);
+    this.semanticModel.setPageRoute(page, route);
+}
 
     private analyzeSite(site: SiteNode): void {
         const routes = new Map<string, SitePageNode>();
 
         for (const page of site.pages) {
-            const route = this.createPageRoute(page.name, page.route);
 
             this.validateAndStorePageRoute(page, routes);
 

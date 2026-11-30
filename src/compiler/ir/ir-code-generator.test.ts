@@ -1,4 +1,4 @@
-
+﻿
 import { describe, it, expect } from "vitest";
 import { IRCodeGenerator } from "./ir-code-generator";
 import type {
@@ -19,7 +19,7 @@ describe("pakpourUI IR Code Generator", () => {
         });
 
         expect(output).toContain(
-            'import { signal, createElement, bindText, createScope, createPageScope } from "./runtime.js";'
+            'import { signal, createElement, bindText, bindTextRange, createScope, createPageScope, createHydrationPageScope, createHydrationConditionScope, findHydrationElement, findHydrationRange, onCleanup } from "./runtime.js";'
         );
 
         expect(output).toContain("export function render(root, pageId)");
@@ -1293,4 +1293,269 @@ describe("pakpourUI IR Code Generator", () => {
 
 
 
+
+    it("should generate hydration entry points and independent page functions", () => {
+        const generator = new IRCodeGenerator();
+
+        const output = generator.generate({
+            id: "program_hydration",
+            type: "IRProgram",
+            sites: [],
+            standalonePages: [
+                {
+                    id: "page_hydration",
+                    type: "IRPage",
+                    name: "HydrationPage",
+                    scope: {
+                        id: "scope_hydration",
+                        symbols: []
+                    },
+                    children: []
+                }
+            ]
+        });
+
+        expect(output).toContain(
+            "const hydrationPageScopes = new WeakMap();"
+        );
+
+        expect(output).toContain(
+            "export function hydrate(root, pageId)"
+        );
+
+        expect(output).toContain(
+            "export function hydratePage0(root)"
+        );
+
+        expect(output).toContain(
+            'case "page_hydration":'
+        );
+
+        expect(output).toContain(
+            "pageScope.hydrate(() => {"
+        );
+
+        expect(output).toContain(
+            "hydratePage0(root);"
+        );
+    });
+
+    it("should hydrate existing heading and paragraph elements", () => {
+        const generator = new IRCodeGenerator();
+
+        const output = generator.generate({
+            id: "program_hydration_text",
+            type: "IRProgram",
+            sites: [],
+            standalonePages: [
+                {
+                    id: "page_hydration_text",
+                    type: "IRPage",
+                    name: "TextHydration",
+                    scope: {
+                        id: "scope_hydration_text",
+                        symbols: []
+                    },
+                    children: [
+                        {
+                            id: "heading_hydration",
+                            type: "IRHeading",
+                            level: 1,
+                            content: {
+                                segments: [
+                                    {
+                                        type: "StaticText",
+                                        value: "Hello SSR"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            id: "paragraph_hydration",
+                            type: "IRParagraph",
+                            content: {
+                                segments: [
+                                    {
+                                        type: "StaticText",
+                                        value: "Paragraph SSR"
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        });
+
+        const hydrationCode = output
+            .split("export function hydratePage0(root) {")[1]
+            ?.split("\n}")[0];
+
+        expect(hydrationCode).toBeDefined();
+
+        expect(hydrationCode).toContain(
+            'findHydrationElement(root, "heading_hydration")'
+        );
+
+        expect(hydrationCode).toContain(
+            'findHydrationElement(root, "paragraph_hydration")'
+        );
+
+        expect(hydrationCode).toMatch(
+            /bindText\(element\d+, \(\) => `Hello SSR`\);/
+        );
+
+        expect(hydrationCode).toMatch(
+            /bindText\(element\d+, \(\) => `Paragraph SSR`\);/
+        );
+
+        expect(hydrationCode).not.toContain("createElement(");
+        expect(hydrationCode).not.toContain("appendChild(");
+    });
+
+    it("should hydrate element text through an existing text range", () => {
+        const generator = new IRCodeGenerator();
+
+        const output = generator.generate({
+            id: "program_hydration_range",
+            type: "IRProgram",
+            sites: [],
+            standalonePages: [
+                {
+                    id: "page_hydration_range",
+                    type: "IRPage",
+                    name: "RangeHydration",
+                    scope: {
+                        id: "scope_hydration_range",
+                        symbols: []
+                    },
+                    children: [
+                        {
+                            id: "section_hydration",
+                            type: "IRElement",
+                            name: "section",
+                            text: {
+                                segments: [
+                                    {
+                                        type: "StaticText",
+                                        value: "Section content"
+                                    }
+                                ]
+                            },
+                            children: []
+                        }
+                    ]
+                }
+            ]
+        });
+
+        const hydrationCode = output
+            .split("export function hydratePage0(root) {")[1]
+            ?.split("\n}")[0];
+
+        expect(hydrationCode).toBeDefined();
+
+        expect(hydrationCode).toContain(
+            'findHydrationElement(root, "section_hydration")'
+        );
+
+        expect(hydrationCode).toContain(
+            'findHydrationRange(root, "text", "section_hydration")'
+        );
+
+        expect(hydrationCode).toMatch(
+            /bindTextRange\(range\d+\.start, range\d+\.end, \(\) => `Section content`\);/
+        );
+
+        expect(hydrationCode).not.toContain("createElement(");
+        expect(hydrationCode).not.toContain("appendChild(");
+    });
+
+    it("should attach hydration action listeners and register cleanup", () => {
+        const generator = new IRCodeGenerator();
+
+        const output = generator.generate({
+            id: "program_hydration_action",
+            type: "IRProgram",
+            sites: [],
+            standalonePages: [
+                {
+                    id: "page_hydration_action",
+                    type: "IRPage",
+                    name: "ActionHydration",
+                    scope: {
+                        id: "scope_hydration_action",
+                        symbols: []
+                    },
+                    children: [
+                        {
+                            id: "action_hydration",
+                            type: "IRAction",
+                            label: "Navigate",
+                            commands: [
+                                {
+                                    id: "navigate_hydration",
+                                    type: "IRNavigate",
+                                    path: "/about"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        });
+
+        const hydrationCode = output
+            .split("export function hydratePage0(root) {")[1]
+            ?.split("\n}")[0];
+
+        expect(hydrationCode).toBeDefined();
+
+        expect(hydrationCode).toContain(
+            'findHydrationElement(root, "action_hydration")'
+        );
+
+        expect(hydrationCode).toContain(
+            'window.location.href = "/about";'
+        );
+
+        expect(hydrationCode).toMatch(
+            /addEventListener\("click", handler\d+\)/
+        );
+
+        expect(hydrationCode).toMatch(
+            /onCleanup\(\(\) => element\d+\.removeEventListener\("click", handler\d+\)\)/
+        );
+
+        expect(hydrationCode).not.toContain("createElement(");
+        expect(hydrationCode).not.toContain("appendChild(");
+    });
+
+    it("should dispose CSR and hydration scopes independently", () => {
+        const generator = new IRCodeGenerator();
+
+        const output = generator.generate({
+            id: "program_hydration_dispose",
+            type: "IRProgram",
+            sites: [],
+            standalonePages: []
+        });
+
+        expect(output).toContain(
+            "pageScopes.get(root)"
+        );
+
+        expect(output).toContain(
+            "hydrationPageScopes.get(root)"
+        );
+
+        expect(output).toContain(
+            "hydrationScope.dispose()"
+        );
+
+        expect(output).toContain(
+            "hydrationPageScopes.delete(root)"
+        );
+    });
 });
+

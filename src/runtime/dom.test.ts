@@ -1,7 +1,12 @@
 
 import { describe, it, expect, vi } from "vitest";
-import { createElement, bindText, bindChildren } from "./dom";
-import { signal } from "./reactive";
+import {
+    createElement,
+    bindText,
+    bindTextRange,
+    bindChildren
+} from "./dom";
+import { signal, effect } from "./reactive";
 
 
 class MockElement {
@@ -52,15 +57,58 @@ class MockElement {
     addEventListener(event: string, handler: EventListener) {
         this.events[event] = handler;
     }
+    removeEventListener(event: string, handler: EventListener) {
+        if (this.events[event] === handler) {
+            delete this.events[event];
+        }
+    }
+    insertBefore(child: Node, reference: Node) {
+        const index = this.children.indexOf(reference);
+
+        if (index === -1) {
+            throw new Error("Reference node was not found.");
+        }
+
+        const mockChild = child as unknown as {
+            parentNode: MockElement | null;
+        };
+
+        mockChild.parentNode = this;
+        this.children.splice(index, 0, child);
+
+        return child;
+    }
+}
+
+function createMockRangeNode(text: string) {
+    const node = {
+        textContent: text,
+        parentNode: null as MockElement | null,
+
+        get nextSibling(): typeof node | null {
+            if (!this.parentNode) return null;
+
+            const siblings = this.parentNode.children;
+            const index = siblings.indexOf(this);
+
+            if (index === -1 || index + 1 >= siblings.length) {
+                return null;
+            }
+
+            return siblings[index + 1] as typeof node | null;
+        }
+    };
+
+    return node;
 }
 
 
 function setupMockDocument() {
     const documentMock = {
         createElement: vi.fn((tag: string) => new MockElement(tag)),
-        createTextNode: vi.fn((text: string) => ({
-            textContent: text
-        }))
+        createTextNode: vi.fn((text: string) =>
+            createMockRangeNode(text)
+        )
     };
 
     vi.stubGlobal("document", documentMock);
@@ -245,6 +293,165 @@ describe("pakpourUI DOM Runtime", () => {
         expect(element.children[0]).toBe(staticChild);
 
         vi.unstubAllGlobals();
+    });
+    it("should remove event listeners when their owning effect is stopped", () => {
+        setupMockDocument();
+
+        const handler = vi.fn();
+
+        let element: MockElement | undefined;
+
+        const stop = effect(() => {
+            element = createElement("button", {
+                events: {
+                    click: handler
+                }
+            }) as unknown as MockElement;
+        });
+
+        expect(element?.events.click).toBe(handler);
+
+        stop();
+
+        expect(element?.events.click).toBeUndefined();
+
+        vi.unstubAllGlobals();
+    });
+    it("should render text inside an anchored range", () => {
+        setupMockDocument();
+
+        const parent = new MockElement("div");
+
+        const start = createMockRangeNode("start");
+        const end = createMockRangeNode("end");
+
+        parent.appendChild(start as unknown as Node);
+        parent.appendChild(end as unknown as Node);
+
+        bindTextRange(
+            start as unknown as Comment,
+            end as unknown as Comment,
+            () => "Hello Hydration"
+        );
+
+        expect(parent.children).toHaveLength(3);
+        expect(
+            (parent.children[1] as { textContent: string }).textContent
+        ).toBe("Hello Hydration");
+    });
+
+    it("should update only the content inside the anchored range", () => {
+        setupMockDocument();
+
+        const parent = new MockElement("div");
+
+        const before = createMockRangeNode("before");
+        const start = createMockRangeNode("start");
+        const end = createMockRangeNode("end");
+        const after = createMockRangeNode("after");
+
+        parent.appendChild(before as unknown as Node);
+        parent.appendChild(start as unknown as Node);
+        parent.appendChild(createMockRangeNode("SSR content") as unknown as Node);
+        parent.appendChild(end as unknown as Node);
+        parent.appendChild(after as unknown as Node);
+
+        const count = signal(0);
+
+        bindTextRange(
+            start as unknown as Comment,
+            end as unknown as Comment,
+            () => `Count: ${count.value}`
+        );
+
+        expect(parent.children).toHaveLength(5);
+        expect(parent.children[0]).toBe(before);
+        expect(parent.children[1]).toBe(start);
+        expect(parent.children[3]).toBe(end);
+        expect(parent.children[4]).toBe(after);
+
+        expect(
+            (parent.children[2] as { textContent: string }).textContent
+        ).toBe("Count: 0");
+
+        count.value = 5;
+
+        expect(parent.children).toHaveLength(5);
+        expect(parent.children[0]).toBe(before);
+        expect(parent.children[1]).toBe(start);
+        expect(parent.children[3]).toBe(end);
+        expect(parent.children[4]).toBe(after);
+
+        expect(
+            (parent.children[2] as { textContent: string }).textContent
+        ).toBe("Count: 5");
+    });
+
+    it("should preserve the last rendered text after stopping the binding", () => {
+        setupMockDocument();
+
+        const parent = new MockElement("div");
+
+        const start = createMockRangeNode("start");
+        const end = createMockRangeNode("end");
+
+        parent.appendChild(start as unknown as Node);
+        parent.appendChild(end as unknown as Node);
+
+        const count = signal(1);
+
+        const stop = bindTextRange(
+            start as unknown as Comment,
+            end as unknown as Comment,
+            () => `Value: ${count.value}`
+        );
+
+        count.value = 2;
+
+        expect(
+            (parent.children[1] as { textContent: string }).textContent
+        ).toBe("Value: 2");
+
+        stop();
+
+        count.value = 3;
+
+        expect(parent.children).toHaveLength(3);
+
+        expect(
+            (parent.children[1] as { textContent: string }).textContent
+        ).toBe("Value: 2");
+    });
+
+    it("should replace multiple nodes inside the anchored range", () => {
+        setupMockDocument();
+
+        const parent = new MockElement("div");
+
+        const start = createMockRangeNode("start");
+        const end = createMockRangeNode("end");
+
+        const first = createMockRangeNode("First");
+        const second = createMockRangeNode("Second");
+
+        parent.appendChild(start as unknown as Node);
+        parent.appendChild(first as unknown as Node);
+        parent.appendChild(second as unknown as Node);
+        parent.appendChild(end as unknown as Node);
+
+        bindTextRange(
+            start as unknown as Comment,
+            end as unknown as Comment,
+            () => "Updated"
+        );
+
+        expect(parent.children).toHaveLength(3);
+        expect(parent.children[0]).toBe(start);
+        expect(parent.children[2]).toBe(end);
+
+        expect(
+            (parent.children[1] as { textContent: string }).textContent
+        ).toBe("Updated");
     });
 
 });

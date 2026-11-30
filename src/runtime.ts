@@ -1,10 +1,30 @@
+
 export {
     signal,
     effect,
-    onCleanup,
+    onCleanup
+} from "./runtime/index.js";
+
+export {
     createElement,
     bindText,
-    bindChildren,
+    bindTextRange,
+    bindChildren
+} from "./runtime/index.js";
+
+export {
     createScope,
-    createPageScope
+    createPageScope,
+    createHydrationPageScope,
+    createHydrationConditionScope
+} from "./runtime/index.js";
+
+export {
+    findHydrationElement,
+    findHydrationRange
+} from "./runtime/index.js";
+
+export type {
+    HydrationRange,
+    HydrationRangeKind
 } from "./runtime/index.js";

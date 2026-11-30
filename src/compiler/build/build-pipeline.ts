@@ -1,3 +1,7 @@
+import {
+    getPageRoute,
+    routeToHTMLPath
+} from "../page-route.js";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -160,16 +164,18 @@ export class BuildPipeline {
             });
 
             for (const item of htmlResults) {
-                const htmlPath = path.join(
+                const htmlPath = this.resolveOutputPath(
                     outputDir,
                     item.htmlRelativePath
                 );
 
-                const cssPath = path.join(
+                const cssPath = this.resolveOutputPath(
                     outputDir,
-                    "assets",
-                    "css",
-                    item.cssFileName
+                    path.join(
+                        "assets",
+                        "css",
+                        item.cssFileName
+                    )
                 );
 
                 fs.mkdirSync(path.dirname(htmlPath), {
@@ -180,22 +186,16 @@ export class BuildPipeline {
                     recursive: true
                 });
 
-                fs.writeFileSync(
-                    htmlPath,
-                    item.html,
-                    "utf-8"
-                );
-
-                fs.writeFileSync(
-                    cssPath,
-                    item.css,
-                    "utf-8"
-                );
+                fs.writeFileSync(htmlPath, item.html, "utf-8");
+                fs.writeFileSync(cssPath, item.css, "utf-8");
 
                 generatedFiles.push(htmlPath, cssPath);
             }
 
-            const appPath = path.join(outputDir, "app.js");
+            const appPath = this.resolveOutputPath(
+                outputDir,
+                "app.js"
+            );
 
             fs.writeFileSync(
                 appPath,
@@ -206,7 +206,7 @@ export class BuildPipeline {
             generatedFiles.push(appPath);
 
             for (const runtimeFile of runtimeFiles) {
-                const destination = path.join(
+                const destination = this.resolveOutputPath(
                     outputDir,
                     runtimeFile.relativePath
                 );
@@ -258,6 +258,46 @@ export class BuildPipeline {
         };
     }
 
+    private resolveOutputPath(
+        outputDir: string,
+        relativePath: string
+    ): string {
+        if (
+            !relativePath ||
+            path.isAbsolute(relativePath)
+        ) {
+            throw new Error(
+                `Invalid output path: '${relativePath}'`
+            );
+        }
+
+        const resolvedOutputDir = path.resolve(outputDir);
+        const resolvedPath = path.resolve(
+            resolvedOutputDir,
+            relativePath
+        );
+
+        const relative = path.relative(
+            resolvedOutputDir,
+            resolvedPath
+        );
+
+        if (
+            !relative ||
+            relative === ".." ||
+            relative.startsWith(`..${path.sep}`) ||
+            path.isAbsolute(relative)
+        ) {
+            throw new Error(
+                `Output path escapes output directory: '${relativePath}'`
+            );
+        }
+
+        return resolvedPath;
+    }
+
+
+
     private createPageEntries(
         ir: IRProgram
     ): PageBuildEntry[] {
@@ -266,40 +306,49 @@ export class BuildPipeline {
         const validateRoutes = (
             pages: readonly IRPage[],
             scopeName: string
-        ): void => {
+        ): Map<IRPage, string> => {
             const routes = new Map<string, string>();
+            const normalizedRoutes = new Map<IRPage, string>();
 
             for (const page of pages) {
-                const route = page.route ?? "/";
+                const route = getPageRoute(page.name, page.route);
                 const existing = routes.get(route);
 
-                if (existing) {
+                if (existing !== undefined) {
                     throw new Error(
                         `Duplicate route '${route}' in ${scopeName}: pages '${existing}' and '${page.name}'`
                     );
                 }
 
                 routes.set(route, page.name);
+                normalizedRoutes.set(page, route);
             }
+
+            return normalizedRoutes;
         };
 
         // Standalone pages share one route namespace.
-        validateRoutes(
+        const standaloneRoutes = validateRoutes(
             ir.standalonePages,
             "standalone pages"
         );
 
         ir.standalonePages.forEach((page, index) => {
+            const route = standaloneRoutes.get(page)!;
+
             entries.push({
-                page,
+                page: {
+                    ...page,
+                    route
+                },
                 cssFileName: `page-${index}.css`,
-                htmlRelativePath: this.routeToHTMLPath(page.route)
+                htmlRelativePath: routeToHTMLPath(route)
             });
         });
 
-        // Each site has its own route namespace and output directory.
+        // Each site has its own route namespace.
         ir.sites.forEach((site, siteIndex) => {
-            validateRoutes(
+            const siteRoutes = validateRoutes(
                 site.pages,
                 `site '${site.name}'`
             );
@@ -310,15 +359,20 @@ export class BuildPipeline {
             );
 
             site.pages.forEach((page, pageIndex) => {
+                const route = siteRoutes.get(page)!;
+
                 entries.push({
-                    page,
+                    page: {
+                        ...page,
+                        route
+                    },
                     siteName: site.name,
                     siteDirectory: path.join("sites", siteSlug),
                     cssFileName: `site-${siteIndex}-page-${pageIndex}.css`,
                     htmlRelativePath: path.join(
                         "sites",
                         siteSlug,
-                        this.routeToHTMLPath(page.route)
+                        routeToHTMLPath(route)
                     )
                 });
             });
@@ -327,32 +381,6 @@ export class BuildPipeline {
         return entries;
     }
 
-    private routeToHTMLPath(route?: string): string {
-        const normalizedRoute = route ?? "/";
-        const segments = normalizedRoute
-            .split("/")
-            .filter(Boolean)
-            .map(segment => {
-                const decoded = decodeURIComponent(segment);
-
-                if (
-                    decoded === "." ||
-                    decoded === ".." ||
-                    decoded.includes("/") ||
-                    decoded.includes("\\")
-                ) {
-                    throw new Error(
-                        `Invalid route segment '${segment}'`
-                    );
-                }
-
-                return decoded;
-            });
-
-        return segments.length === 0
-            ? "index.html"
-            : path.join(...segments, "index.html");
-    }
 
     private createSiteSlug(
         name: string,

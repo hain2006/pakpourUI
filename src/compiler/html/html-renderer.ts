@@ -313,7 +313,7 @@ export class HTMLRenderer {
                 return this.renderParagraph(node);
 
             case "IRText":
-                return this.renderText(node.content);
+                return this.renderTextNode(node);
 
             case "IRAction":
                 return this.renderAction(node);
@@ -477,11 +477,28 @@ export class HTMLRenderer {
     private renderHeading(node: IRHeading): string {
         const level = node.level;
 
-        return `<h${level} data-pui-id="${this.escapeHTML(node.id)}">${this.renderText(node.content)}</h${level}>`;
+        return `<h${level} data-pui-id="${this.escapeHTML(node.id)}" data-pui-text-id="${this.escapeHTML(node.id)}">${this.renderText(node.content)}</h${level}>`;
     }
 
     private renderParagraph(node: IRParagraph): string {
-        return `<p data-pui-id="${this.escapeHTML(node.id)}">${this.renderText(node.content)}</p>`;
+        return `<p data-pui-id="${this.escapeHTML(node.id)}" data-pui-text-id="${this.escapeHTML(node.id)}">${this.renderText(node.content)}</p>`;
+    }
+
+    private renderTextNode(node: Extract<IRPage["children"][number], { type: "IRText" }>): string {
+        return `<span data-pui-id="${this.escapeHTML(node.id)}" data-pui-text-id="${this.escapeHTML(node.id)}">${this.renderText(node.content)}</span>`;
+    }
+
+    private renderElementText(
+        node: IRElement,
+        text: IRText
+    ): string {
+        const markerId = this.getHydrationMarkerId(node.id);
+
+        return [
+            `<!--pui:text:${markerId}:start-->`,
+            this.renderText(text),
+            `<!--pui:text:${markerId}:end-->`
+        ].join("");
     }
     private renderLayout(node: IRLayout): string {
         const children = node.children
@@ -513,7 +530,7 @@ export class HTMLRenderer {
                 return this.renderParagraph(node);
 
             case "IRText":
-                return this.renderText(node.content);
+                return this.renderTextNode(node);
 
             case "IRAction":
                 return this.renderAction(node);
@@ -533,16 +550,32 @@ export class HTMLRenderer {
     private renderAction(node: IRAction): string {
         return `<button type="button" data-pui-id="${this.escapeHTML(node.id)}">${this.escapeHTML(node.label)}</button>`;
     }
-    private renderCondition(node: IRCondition): string {
-        const condition = this.evaluateExpression(node.expression);
 
-        if (!condition) {
-            return "";
+    private getHydrationMarkerId(id: string): string {
+        if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
+            throw new Error(
+                `Invalid IR node ID for hydration: ${id}`
+            );
         }
 
-        return node.children
-            .map(child => this.renderLayoutNode(child))
-            .join("\n");
+        return id;
+    }
+    private renderCondition(node: IRCondition): string {
+        const markerId = this.getHydrationMarkerId(node.id);
+
+        const condition = this.evaluateExpression(node.expression);
+
+        const children = condition
+            ? node.children
+                .map(child => this.renderLayoutNode(child))
+                .join("\n")
+            : "";
+
+        return [
+            `<!--pui:condition:${markerId}:start-->`,
+            children,
+            `<!--pui:condition:${markerId}:end-->`
+        ].join("\n");
     }
 
 
@@ -572,9 +605,12 @@ export class HTMLRenderer {
                     );
                 }
 
-                if (name === "data-pui-id") {
+                if (
+                    name === "data-pui-id" ||
+                    name === "data-pui-text-id"
+                ) {
                     throw new Error(
-                        "The data-pui-id attribute is reserved for pakpourUI"
+                        `The ${name} attribute is reserved for pakpourUI`
                     );
                 }
 
@@ -650,7 +686,7 @@ export class HTMLRenderer {
         }
 
         const text = node.text
-            ? this.renderText(node.text)
+            ? this.renderElementText(node, node.text)
             : "";
 
         const children = node.children

@@ -1,6 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 import { signal, effect } from "./reactive";
-import { createScope, createPageScope } from "./scope";
+import {
+    createScope,
+    createPageScope,
+    createHydrationPageScope,
+    createHydrationConditionScope
+} from "./scope.js";
 
 describe("pakpourUI Scope Runtime", () => {
 
@@ -234,6 +239,321 @@ describe("pakpourUI Scope Runtime", () => {
         expect(scopeElement.removed).toBe(true);
 
         page.dispose();
+
+        vi.unstubAllGlobals();
+    });
+    it("should preserve existing DOM during hydration and dispose effects", () => {
+        const state = signal(0);
+        const values: number[] = [];
+
+        const existingNode = {
+            textContent: "SSR Content"
+        };
+
+        const root = {
+            children: [existingNode],
+
+            replaceChildren() {
+                this.children = [];
+            }
+        };
+
+
+
+        const page = createHydrationPageScope(
+            root as unknown as HTMLElement
+        );
+
+        page.hydrate(() => {
+            effect(() => {
+                values.push(state.value);
+            });
+        });
+
+        expect(root.children).toContain(existingNode);
+        expect(existingNode.textContent).toBe("SSR Content");
+        expect(values).toEqual([0]);
+
+        state.value = 1;
+
+        expect(values).toEqual([0, 1]);
+
+        page.dispose();
+
+        state.value = 2;
+
+        expect(values).toEqual([0, 1]);
+        expect(root.children).toContain(existingNode);
+    });
+
+    it("should dispose previous hydration effects when hydrating again", () => {
+        const firstState = signal(0);
+        const secondState = signal(0);
+
+        const firstValues: number[] = [];
+        const secondValues: number[] = [];
+
+        const root = {
+            children: [{ textContent: "Existing SSR DOM" }]
+        };
+
+
+
+        const page = createHydrationPageScope(
+            root as unknown as HTMLElement
+        );
+
+        page.hydrate(() => {
+            effect(() => {
+                firstValues.push(firstState.value);
+            });
+        });
+
+        page.hydrate(() => {
+            effect(() => {
+                secondValues.push(secondState.value);
+            });
+        });
+
+        firstState.value = 1;
+        secondState.value = 1;
+
+        expect(firstValues).toEqual([0]);
+        expect(secondValues).toEqual([0, 1]);
+
+        page.dispose();
+    });
+    it("should dispose hydrated child effects when condition becomes false", () => {
+        const visible = signal(true);
+        const child = signal(0);
+        const childValues: number[] = [];
+
+        const parent: any = {
+            children: [],
+
+            removeChild(node: any) {
+                const index = this.children.indexOf(node);
+
+                if (index !== -1) {
+                    this.children.splice(index, 1);
+                }
+
+                return node;
+            }
+        };
+
+        const start: any = { parentNode: parent };
+        const content: any = { parentNode: parent };
+        const end: any = { parentNode: parent };
+
+        parent.children = [start, content, end];
+
+        const getNextSibling = (node: any) => {
+            const index = parent.children.indexOf(node);
+
+            return index === -1
+                ? null
+                : parent.children[index + 1] ?? null;
+        };
+
+        Object.defineProperty(start, "nextSibling", {
+            get: () => getNextSibling(start)
+        });
+
+        Object.defineProperty(content, "nextSibling", {
+            get: () => getNextSibling(content)
+        });
+
+        Object.defineProperty(end, "nextSibling", {
+            get: () => getNextSibling(end)
+        });
+
+        const stop = createHydrationConditionScope(
+            start as Comment,
+            end as Comment,
+            () => visible.value,
+            () => {
+                effect(() => {
+                    childValues.push(child.value);
+                });
+            },
+            () => { }
+        );
+
+        expect(childValues).toEqual([0]);
+        expect(parent.children).toEqual([start, content, end]);
+
+        visible.value = false;
+
+        expect(parent.children).toEqual([start, end]);
+
+        child.value = 1;
+
+        expect(childValues).toEqual([0]);
+
+        stop();
+
+        child.value = 2;
+
+        expect(childValues).toEqual([0]);
+    });
+    it("should dispose rendered child effects when condition becomes false", () => {
+        const visible = signal(false);
+        const child = signal(0);
+        const childValues: number[] = [];
+
+        const parent: any = {
+            children: [],
+
+            insertBefore(fragment: any, reference: any) {
+                const index = this.children.indexOf(reference);
+
+                const nodes = [...fragment.children];
+
+                this.children.splice(index, 0, ...nodes);
+
+                nodes.forEach((node: any) => {
+                    node.parentNode = this;
+
+                    Object.defineProperty(node, "nextSibling", {
+                        configurable: true,
+                        get: () => {
+                            const currentIndex =
+                                this.children.indexOf(node);
+
+                            return currentIndex === -1
+                                ? null
+                                : this.children[currentIndex + 1] ?? null;
+                        }
+                    });
+                });
+
+                fragment.children = [];
+
+                return reference;
+            },
+
+            removeChild(node: any) {
+                const index = this.children.indexOf(node);
+
+                if (index !== -1) {
+                    this.children.splice(index, 1);
+                }
+
+                node.parentNode = null;
+
+                return node;
+            }
+        };
+
+        const start: any = { parentNode: parent };
+        const end: any = { parentNode: parent };
+
+        parent.children = [start, end];
+
+        const getNextSibling = (node: any) => {
+            const index = parent.children.indexOf(node);
+
+            return index === -1
+                ? null
+                : parent.children[index + 1] ?? null;
+        };
+
+        Object.defineProperty(start, "nextSibling", {
+            get: () => getNextSibling(start)
+        });
+
+        Object.defineProperty(end, "nextSibling", {
+            get: () => getNextSibling(end)
+        });
+
+        const fragment: {
+            children: any[];
+            appendChild: (node: any) => void;
+        } = {
+            children: [],
+            appendChild(node: any) {
+                this.children.push(node);
+            }
+        };
+        vi.stubGlobal("document", {
+            createDocumentFragment: () => {
+                const fragment: {
+                    children: any[];
+                    appendChild: (node: any) => any;
+                } = {
+                    children: [],
+                    appendChild(node: any) {
+                        this.children.push(node);
+                        node.parentNode = this;
+                        return node;
+                    }
+                };
+
+                return fragment;
+            }
+        });
+
+        const stop = createHydrationConditionScope(
+            start as Comment,
+            end as Comment,
+            () => visible.value,
+            () => { },
+            (target) => {
+                effect(() => {
+                    childValues.push(child.value);
+                });
+
+                (target as any).appendChild({
+                    textContent: "CSR Content"
+                });
+            }
+        );
+
+        expect(childValues).toEqual([]);
+        expect(parent.children).toHaveLength(2);
+
+        visible.value = true;
+
+        expect(childValues).toEqual([0]);
+        expect(parent.children).toHaveLength(3);
+
+        child.value = 1;
+
+        expect(childValues).toEqual([0, 1]);
+
+        // Hide the condition and dispose its child effects.
+        visible.value = false;
+
+        expect(parent.children).toHaveLength(2);
+
+        child.value = 2;
+
+        // The previous child effect must no longer run.
+        expect(childValues).toEqual([0, 1]);
+
+        // Show the condition again and create a new child effect.
+        visible.value = true;
+
+        expect(childValues).toEqual([0, 1, 2]);
+        expect(parent.children).toHaveLength(3);
+
+        child.value = 3;
+
+        expect(childValues).toEqual([0, 1, 2, 3]);
+        expect(parent.children).toHaveLength(3);
+
+        // Dispose the condition scope.
+        stop();
+
+        expect(parent.children).toEqual([start, end]);
+
+        child.value = 4;
+
+        // The child effect must remain inactive.
+        expect(childValues).toEqual([0, 1, 2, 3]);
+
+        expect(parent.children).toEqual([start, end]);
 
         vi.unstubAllGlobals();
     });
