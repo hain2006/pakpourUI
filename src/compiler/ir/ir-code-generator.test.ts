@@ -1557,5 +1557,94 @@ describe("pakpourUI IR Code Generator", () => {
             "hydrationPageScopes.delete(root)"
         );
     });
+
+    it("should generate multiple state assignments inside a single action", () => {
+        const program: IRProgram = {
+            id: "program",
+            type: "IRProgram",
+            sites: [],
+            standalonePages: [
+                {
+                    id: "page",
+                    type: "IRPage",
+                    name: "Home",
+                    scope: {
+                        id: "scope",
+                        symbols: []
+                    },
+                    children: [
+                        {
+                            id: "count",
+                            type: "IRState",
+                            symbolId: "count-symbol",
+                            name: "count",
+                            valueType: "number",
+                            declarationOrder: 0,
+                            initialValue: {
+                                id: "count-initial",
+                                type: "IRNumberLiteral",
+                                value: 0
+                            }
+                        },
+                        {
+                            id: "total",
+                            type: "IRState",
+                            symbolId: "total-symbol",
+                            name: "total",
+                            valueType: "number",
+                            declarationOrder: 1,
+                            initialValue: {
+                                id: "total-initial",
+                                type: "IRNumberLiteral",
+                                value: 0
+                            }
+                        },
+                        {
+                            id: "action",
+                            type: "IRAction",
+                            label: "Update both",
+                            commands: [
+                                {
+                                    id: "assignment-count",
+                                    type: "IRAssignment",
+                                    symbolId: "count-symbol",
+                                    name: "count",
+                                    value: {
+                                        id: "count-value",
+                                        type: "IRNumberLiteral",
+                                        value: 1
+                                    }
+                                },
+                                {
+                                    id: "assignment-total",
+                                    type: "IRAssignment",
+                                    symbolId: "total-symbol",
+                                    name: "total",
+                                    value: {
+                                        id: "total-value",
+                                        type: "IRNumberLiteral",
+                                        value: 2
+                                    }
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        };
+
+        const generator = new IRCodeGenerator();
+        const output = generator.generate(program);
+
+        expect(output).toContain("state0.value = 1;");
+        expect(output).toContain("state1.value = 2;");
+
+        const firstAssignment = output.indexOf("state0.value = 1;");
+        const secondAssignment = output.indexOf("state1.value = 2;");
+
+        expect(firstAssignment).toBeGreaterThan(-1);
+        expect(secondAssignment).toBeGreaterThan(firstAssignment);
+    });
+
 });
 

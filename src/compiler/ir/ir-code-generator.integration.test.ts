@@ -1,6 +1,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 import { IRCodeGenerator } from "./ir-code-generator";
+import { onCleanup } from "../../runtime/reactive";
 
 import {
     signal,
@@ -67,6 +68,12 @@ class MockElement {
         this.eventListeners.set(event, callback);
     }
 
+    removeEventListener(event: string, callback: Function) {
+        if (this.eventListeners.get(event) === callback) {
+            this.eventListeners.delete(event);
+        }
+    }
+
     click() {
         this.eventListeners.get("click")?.();
     }
@@ -130,13 +137,15 @@ describe("pakpourUI IR Generator Integration", () => {
                 "bindText",
                 "createScope",
                 "createPageScope",
+                "onCleanup",
                 `${executableCode}\nreturn { render, disposePage };`
             )(
                 signal,
                 createElement,
                 bindText,
                 createScope,
-                createPageScope
+                createPageScope,
+                onCleanup
             ) as {
                 render: (root: MockElement, pageId: string) => void;
                 disposePage: (root: MockElement) => void;
@@ -193,6 +202,19 @@ describe("pakpourUI IR Generator Integration", () => {
                                 }
                             },
                             {
+                                id: "total_state",
+                                type: "IRState" as const,
+                                symbolId: "total_symbol",
+                                name: "total",
+                                valueType: "number" as const,
+                                declarationOrder: 1,
+                                initialValue: {
+                                    id: "initial_total",
+                                    type: "IRNumberLiteral" as const,
+                                    value: 100
+                                }
+                            },
+                            {
                                 id: "increment_action",
                                 type: "IRAction" as const,
                                 label: "Increment",
@@ -206,6 +228,17 @@ describe("pakpourUI IR Generator Integration", () => {
                                             id: "new_count",
                                             type: "IRNumberLiteral" as const,
                                             value: 20
+                                        }
+                                    },
+                                    {
+                                        id: "total_assignment",
+                                        type: "IRAssignment" as const,
+                                        symbolId: "total_symbol",
+                                        name: "total",
+                                        value: {
+                                            id: "new_total",
+                                            type: "IRNumberLiteral" as const,
+                                            value: 200
                                         }
                                     }
                                 ]
@@ -231,6 +264,28 @@ describe("pakpourUI IR Generator Integration", () => {
                                         }
                                     ]
                                 }
+                            },
+                            {
+                                id: "total_text",
+                                type: "IRText" as const,
+                                content: {
+                                    segments: [
+                                        {
+                                            type: "StaticText" as const,
+                                            value: "Current total: "
+                                        },
+                                        {
+                                            type: "DynamicText" as const,
+                                            expression: {
+                                                id: "total_identifier",
+                                                type: "IRIdentifier" as const,
+                                                name: "total",
+                                                symbolId: "total_symbol",
+                                                valueType: "number" as const
+                                            }
+                                        }
+                                    ]
+                                }
                             }
                         ]
                     }
@@ -239,6 +294,7 @@ describe("pakpourUI IR Generator Integration", () => {
 
             const generator = new IRCodeGenerator();
             const generatedCode = generator.generate(program);
+
 
             const executableCode = generatedCode
                 .replace(/^import .*;\r?\n/m, "")
@@ -250,32 +306,43 @@ describe("pakpourUI IR Generator Integration", () => {
                 "bindText",
                 "createScope",
                 "createPageScope",
+                "onCleanup",
                 `${executableCode}\nreturn { render, disposePage };`
             )(
                 signal,
                 createElement,
                 bindText,
                 createScope,
-                createPageScope
+                createPageScope,
+                onCleanup
             ) as {
                 render: (root: MockElement, pageId: string) => void;
                 disposePage: (root: MockElement) => void;
             };
 
             const root = new MockElement("root");
-
             generatedModule.render(root, "counter");
-            expect(root.getChild(0).textContent)
-                .toBe("Increment");
 
-            expect(root.getChild(1).textContent)
-                .toBe("Current count: 10");
+            const incrementButton = root.getChild(0);
 
-            // Click the increment button.
-            root.getChild(0).click();
+            const countText = root.children.find(
+                child => child.textContent.startsWith("Current count:")
+            );
 
-            expect(root.getChild(1).textContent)
-                .toBe("Current count: 20");
+            const totalText = root.children.find(
+                child => child.textContent.startsWith("Current total:")
+            );
+
+            expect(incrementButton.textContent).toBe("Increment");
+
+            expect(countText?.textContent).toBe("Current count: 10");
+            expect(totalText?.textContent).toBe("Current total: 100");
+
+            // One click must execute both assignments.
+            incrementButton.click();
+
+            expect(countText?.textContent).toBe("Current count: 20");
+            expect(totalText?.textContent).toBe("Current total: 200");
 
             // Find the generated state signal through the runtime.
             // The state update will be tested through a generated action later.
@@ -402,13 +469,15 @@ describe("pakpourUI IR Generator Integration", () => {
                 "bindText",
                 "createScope",
                 "createPageScope",
+                "onCleanup",
                 `${executableCode}\nreturn { render, disposePage };`
             )(
                 signal,
                 createElement,
                 bindText,
                 createScope,
-                createPageScope
+                createPageScope,
+                onCleanup
             ) as {
                 render: (root: MockElement, pageId: string) => void;
                 disposePage: (root: MockElement) => void;
@@ -562,13 +631,15 @@ describe("pakpourUI IR Generator Integration", () => {
                 "bindText",
                 "createScope",
                 "createPageScope",
+                "onCleanup",
                 `${executableCode}\nreturn { render, disposePage };`
             )(
                 signal,
                 createElement,
                 bindText,
                 createScope,
-                createPageScope
+                createPageScope,
+                onCleanup
             ) as {
                 render: (root: MockElement, pageId: string) => void;
                 disposePage: (root: MockElement) => void;
@@ -726,13 +797,15 @@ describe("pakpourUI IR Generator Integration", () => {
                 "bindText",
                 "createScope",
                 "createPageScope",
+                "onCleanup",
                 `${executableCode}\nreturn { render, disposePage };`
             )(
                 signal,
                 createElement,
                 bindText,
                 createScope,
-                createPageScope
+                createPageScope,
+                onCleanup
             ) as {
                 render: (root: MockElement, pageId: string) => void;
                 disposePage: (root: MockElement) => void;
@@ -759,11 +832,19 @@ describe("pakpourUI IR Generator Integration", () => {
             const oldButton = root.getChild(0);
             const oldText = root.getChild(1);
 
+
+            const removeListenerSpy = vi.spyOn(oldButton, "removeEventListener");
             // Dispose the page.
             generatedModule.disposePage(root);
-            expect(removeSpy).toHaveBeenCalledOnce();
 
+            expect(removeSpy).toHaveBeenCalledOnce();
             expect(root.children).toHaveLength(0);
+
+            expect(removeListenerSpy).toHaveBeenCalledOnce();
+            expect(removeListenerSpy).toHaveBeenCalledWith(
+                "click",
+                expect.any(Function)
+            );
 
             // Trigger an action from the disposed page.
             oldButton.click();

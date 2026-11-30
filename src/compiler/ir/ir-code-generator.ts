@@ -483,19 +483,10 @@ export class IRCodeGenerator {
         }
     }
 
-    private generateHydrationAction(
-        action: Extract<IRPageContent, { type: "IRAction" }>
+    private generateActionCommands(
+        commands: Extract<IRPageContent, { type: "IRAction" }>["commands"]
     ): void {
-        const element = `element${this.elementCounter++}`;
-        const handler = `handler${this.elementCounter++}`;
-
-        this.emit(
-            `  const ${element} = findHydrationElement(root, ${JSON.stringify(action.id)});`
-        );
-
-        this.emit(`  const ${handler} = () => {`);
-
-        for (const command of action.commands) {
+        for (const command of commands) {
             switch (command.type) {
                 case "IRNavigate":
                     this.emit(
@@ -531,6 +522,21 @@ export class IRCodeGenerator {
                 }
             }
         }
+    }
+
+    private generateHydrationAction(
+        action: Extract<IRPageContent, { type: "IRAction" }>
+    ): void {
+        const element = `element${this.elementCounter++}`;
+        const handler = `handler${this.elementCounter++}`;
+
+        this.emit(
+            `  const ${element} = findHydrationElement(root, ${JSON.stringify(action.id)});`
+        );
+
+        this.emit(`  const ${handler} = () => {`);
+
+        this.generateActionCommands(action.commands);
 
         this.emit("  };");
 
@@ -646,27 +652,7 @@ export class IRCodeGenerator {
 
         this.emit(`  const ${handler} = () => {`);
 
-        for (const assignment of assignments) {
-            if (assignment.type !== "IRAssignment") {
-                continue;
-            }
-
-            const variableName = this.stateVariables.get(
-                assignment.symbolId
-            );
-
-            if (!variableName) {
-                throw new Error(
-                    `Unknown state symbol: ${assignment.symbolId}`
-                );
-            }
-
-            const value = this.generateExpression(assignment.value);
-
-            this.emit(
-                `    ${variableName}.value = ${value};`
-            );
-        }
+        this.generateActionCommands(assignments);
 
         this.emit("  };");
 
@@ -684,55 +670,30 @@ export class IRCodeGenerator {
         parent: string
     ): void {
         const element = `element${this.elementCounter++}`;
+        const handler = `handler${this.elementCounter++}`;
 
         this.emit(
             `  const ${element} = createElement("button");`
         );
+
         this.emit(
             `  ${element}.textContent = ${JSON.stringify(action.label)};`
         );
+
+        this.emit(`  const ${handler} = () => {`);
+
+        this.generateActionCommands(action.commands);
+
+        this.emit("  };");
+
         this.emit(
-            `  ${element}.addEventListener("click", () => {`
+            `  ${element}.addEventListener("click", ${handler});`
         );
 
-        for (const command of action.commands) {
-            switch (command.type) {
-                case "IRNavigate":
-                    this.emit(
-                        `    window.location.href = ${JSON.stringify(command.path)};`
-                    );
-                    break;
+        this.emit(
+            `  onCleanup(() => ${element}.removeEventListener("click", ${handler}));`
+        );
 
-                case "IRAssignment": {
-                    const variableName = this.stateVariables.get(
-                        command.symbolId
-                    );
-
-                    if (!variableName) {
-                        throw new Error(
-                            `Unknown state symbol: ${command.symbolId}`
-                        );
-                    }
-
-                    const value = this.generateExpression(command.value);
-
-                    this.emit(
-                        `    ${variableName}.value = ${value};`
-                    );
-                    break;
-                }
-
-                default: {
-                    const exhaustiveCheck: never = command;
-
-                    throw new Error(
-                        `Unsupported action command: ${exhaustiveCheck}`
-                    );
-                }
-            }
-        }
-
-        this.emit("  });");
         this.emit(
             `  ${parent}.appendChild(${element});`
         );
