@@ -27,6 +27,7 @@ export class HTMLRenderer {
     private generatedCSS = "";
     private readonly hasExternalCSS: boolean;
     private readonly stylesheetHref?: string;
+    private readonly appScriptHref?: string;
     private readonly voidElements = new Set([
         "area",
         "base",
@@ -58,7 +59,8 @@ export class HTMLRenderer {
     constructor(
         layoutClasses?: Map<string, string>,
         generatedCSS?: string,
-        stylesheetHref?: string
+        stylesheetHref?: string,
+        appScriptHref?: string
     ) {
         this.hasExternalCSS =
             layoutClasses !== undefined &&
@@ -78,6 +80,14 @@ export class HTMLRenderer {
             }
 
             this.stylesheetHref = stylesheetHref;
+        }
+
+        if (appScriptHref !== undefined) {
+            if (!this.isSafeURL(appScriptHref)) {
+                throw new Error("Unsafe application script URL");
+            }
+
+            this.appScriptHref = appScriptHref;
         }
     }
 
@@ -136,14 +146,23 @@ export class HTMLRenderer {
         const head = this.renderHead(page);
         const body = this.renderBody(page);
 
+        const bodyAttributes = this.appScriptHref
+            ? ` data-pui-page-id="${this.escapeHTML(page.id)}"`
+            : "";
+
+        const appScript = this.appScriptHref
+            ? `<script type="module" src="${this.escapeHTML(this.appScriptHref)}"></script>`
+            : "";
+
         return [
             "<!DOCTYPE html>",
             '<html lang="en">',
             "<head>",
             head,
             "</head>",
-            "<body>",
+            `<body${bodyAttributes}>`,
             body,
+            appScript,
             "</body>",
             "</html>"
         ].join("\n");

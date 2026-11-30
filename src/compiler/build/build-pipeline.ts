@@ -111,10 +111,25 @@ export class BuildPipeline {
             // 7. Generate shared JavaScript
             const codeGenerator = new IRCodeGenerator();
 
-            const javascript = codeGenerator.generate(
+            const generatedJavaScript = codeGenerator.generate(
                 ir,
                 layoutClasses
             );
+
+            const hydrationBootstrap = `
+
+// pakpourUI: Hydrate the server-rendered page.
+if (typeof document !== "undefined") {
+    const root = document.body;
+    const pageId = root?.getAttribute("data-pui-page-id");
+
+    if (root && pageId) {
+        hydrate(root, pageId);
+    }
+}
+`;
+
+            const javascript = generatedJavaScript + hydrationBootstrap;
 
             // 8. Generate HTML for each page
             const publicPath = (this.options.publicPath ?? "")
@@ -124,10 +139,13 @@ export class BuildPipeline {
                 const stylesheetHref =
                     `${publicPath}/assets/css/${item.entry.cssFileName}`;
 
+                const appScriptHref = `${publicPath}/app.js`;
+
                 const renderer = new HTMLRenderer(
                     item.layoutClasses,
                     item.css,
-                    stylesheetHref
+                    stylesheetHref,
+                    appScriptHref
                 );
 
                 const pageProgram: IRProgram = {

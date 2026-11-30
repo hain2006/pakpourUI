@@ -101,6 +101,13 @@ describe("BuildPipeline", () => {
         expect(html).toContain("Welcome to pakpourUI");
         expect(html).toContain("Demo Website");
         expect(html).toContain("A test website");
+        expect(html).toMatch(
+            /<body data-pui-page-id="[^"]+">/
+        );
+
+        expect(html).toContain(
+            '<script type="module" src="/app.js"></script>'
+        );
     });
 
     it("should generate HTML, CSS, JavaScript and runtime files", () => {
@@ -161,6 +168,17 @@ describe("BuildPipeline", () => {
 
         expect(javascript).toContain("createPageScope");
         expect(javascript).toContain("render");
+        expect(javascript).toContain(
+            "pakpourUI: Hydrate the server-rendered page."
+        );
+
+        expect(javascript).toContain(
+            'getAttribute("data-pui-page-id")'
+        );
+
+        expect(javascript).toContain(
+            "hydrate(root, pageId)"
+        );
     });
 
     it("should build multiple sites independently", () => {
@@ -237,6 +255,16 @@ describe("BuildPipeline", () => {
                 html.includes("ScaffDigital Home")
             )
         ).toBe(true);
+
+        for (const html of allHTML) {
+            expect(html).toMatch(
+                /<body data-pui-page-id="[^"]+">/
+            );
+
+            expect(html).toContain(
+                '<script type="module" src="/app.js"></script>'
+            );
+        }
     });
 
     it("should return diagnostics for semantic errors", () => {
@@ -363,6 +391,9 @@ describe("BuildPipeline", () => {
 
         expect(html).toContain(
             "/my-app/assets/css/"
+        );
+        expect(html).toContain(
+            '<script type="module" src="/my-app/app.js"></script>'
         );
     });
     it("should reject output paths outside output directory", () => {
