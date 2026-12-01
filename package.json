@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "build": "tsx src/index.ts && tsc src/runtime.ts --target ES2022 --module ES2022 --outDir dist --skipLibCheck --lib ES2022,DOM --ignoreConfig",
-    "dev": "npm run build && vite dist",
+    "dev": "npm run build && vite dist --config ./vite.config.ts",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -14,6 +14,7 @@
   "type": "commonjs",
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "happy-dom": "^21.0.4",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",

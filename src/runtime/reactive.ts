@@ -11,6 +11,28 @@ type ReactiveEffect = {
 let activeEffect: ReactiveEffect | undefined;
 const effectStack: ReactiveEffect[] = [];
 
+function runCleanups(cleanups: Set<() => void>): void {
+    const pending = Array.from(cleanups);
+    cleanups.clear();
+
+    const errors: unknown[] = [];
+
+    for (const cleanup of pending) {
+        try {
+            cleanup();
+        } catch (error) {
+            errors.push(error);
+        }
+    }
+
+    if (errors.length > 0) {
+        console.error(
+            "pakpourUI Cleanup Errors:",
+            errors
+        );
+    }
+}
+
 export function onCleanup(cleanup: () => void): void {
     if (!activeEffect) {
         throw new Error(
@@ -54,13 +76,19 @@ export function signal<T>(initialValue: T) {
     };
 }
 
+
 export function effect(
     callback: () => void,
-    options?: { scope?: boolean }
+    options?: {
+        scope?: boolean;
+        onError?: "log" | "throw";
+    }
 ): () => void {
     const ownerEffect = activeEffect?.ownsChildren
         ? activeEffect
         : undefined;
+
+    let stop: () => void;
 
     const reactiveEffect: ReactiveEffect = {
         callback,
@@ -73,8 +101,7 @@ export function effect(
             if (!this.active) return;
             if (activeEffect === this) return;
 
-            Array.from(this.cleanups).forEach(cleanup => cleanup());
-            this.cleanups.clear();
+            runCleanups(this.cleanups);
 
             this.dependencies.forEach(dependency => {
                 dependency.delete(this);
@@ -88,6 +115,11 @@ export function effect(
             try {
                 this.callback();
             } catch (error) {
+                if (options?.onError === "throw") {
+                    stop();
+                    throw error;
+                }
+
                 console.error("pakpourUI Effect Error:", error);
             } finally {
                 effectStack.pop();
@@ -96,13 +128,12 @@ export function effect(
         }
     };
 
-    const stop = () => {
+    stop = () => {
         if (!reactiveEffect.active) return;
 
         reactiveEffect.active = false;
 
-        Array.from(reactiveEffect.cleanups).forEach(cleanup => cleanup());
-        reactiveEffect.cleanups.clear();
+        runCleanups(reactiveEffect.cleanups);
 
         reactiveEffect.dependencies.forEach(dependency => {
             dependency.delete(reactiveEffect);
@@ -119,3 +150,4 @@ export function effect(
 
     return stop;
 }
+

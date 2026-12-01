@@ -187,7 +187,8 @@ export function createHydrationPageScope(_root: HTMLElement): {
             stopHydration?.();
 
             stopHydration = effect(callback, {
-                scope: true
+                scope: true,
+                onError: "throw"
             });
         },
 

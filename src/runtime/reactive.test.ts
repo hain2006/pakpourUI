@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { signal, effect, onCleanup} from "./reactive";
+import { signal, effect, onCleanup } from "./reactive";
 
 
 describe("pakpourUI Reactive Runtime", () => {
@@ -298,6 +298,71 @@ describe("pakpourUI Reactive Runtime", () => {
         }).toThrow(
             "pakpourUI: onCleanup() must be called inside an active effect."
         );
+    });
+    it("should run all cleanups even if one cleanup throws", () => {
+        const cleanup1 = vi.fn(() => {
+            throw new Error("Cleanup failed");
+        });
+
+        const cleanup2 = vi.fn();
+
+        const stop = effect(() => {
+            onCleanup(cleanup1);
+            onCleanup(cleanup2);
+        });
+
+        const consoleSpy = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => { });
+
+        stop();
+
+        expect(cleanup1).toHaveBeenCalledTimes(1);
+        expect(cleanup2).toHaveBeenCalledTimes(1);
+
+        consoleSpy.mockRestore();
+    });
+    it("should rerun effect even if a cleanup throws", () => {
+        const count = signal(0);
+        const callback = vi.fn();
+        const consoleSpy = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => { });
+
+        effect(() => {
+            count.value;
+            callback();
+
+            onCleanup(() => {
+                throw new Error("Cleanup failed");
+            });
+        });
+
+        count.value = 1;
+
+        expect(callback).toHaveBeenCalledTimes(2);
+
+        consoleSpy.mockRestore();
+    });
+    it("should rethrow effect errors when onError is throw", () => {
+        const trigger = signal(0);
+        const expectedError = new Error("Hydration failed");
+
+        const consoleSpy = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => { });
+
+        expect(() => {
+            effect(() => {
+                trigger.value;
+
+                throw expectedError;
+            }, {
+                onError: "throw"
+            });
+        }).toThrow(expectedError);
+
+        consoleSpy.mockRestore();
     });
 
 });

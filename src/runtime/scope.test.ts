@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { signal, effect } from "./reactive";
+import { signal, effect, onCleanup } from "./reactive";
 import {
     createScope,
     createPageScope,
@@ -557,4 +557,186 @@ describe("pakpourUI Scope Runtime", () => {
 
         vi.unstubAllGlobals();
     });
+
+    it("should isolate effects and disposal between independent hydration pages", () => {
+        const firstState = signal(0);
+        const secondState = signal(0);
+
+        const firstValues: number[] = [];
+        const secondValues: number[] = [];
+
+        const firstRoot = {
+            children: [{ textContent: "First SSR Page" }]
+        };
+
+        const secondRoot = {
+            children: [{ textContent: "Second SSR Page" }]
+        };
+
+        const firstPage = createHydrationPageScope(
+            firstRoot as unknown as HTMLElement
+        );
+
+        const secondPage = createHydrationPageScope(
+            secondRoot as unknown as HTMLElement
+        );
+
+        firstPage.hydrate(() => {
+            effect(() => {
+                firstValues.push(firstState.value);
+            });
+        });
+
+        secondPage.hydrate(() => {
+            effect(() => {
+                secondValues.push(secondState.value);
+            });
+        });
+
+        expect(firstValues).toEqual([0]);
+        expect(secondValues).toEqual([0]);
+
+        // Both pages must react independently.
+        firstState.value = 1;
+        secondState.value = 1;
+
+        expect(firstValues).toEqual([0, 1]);
+        expect(secondValues).toEqual([0, 1]);
+
+        // Disposing the first page must not affect the second.
+        firstPage.dispose();
+
+        firstState.value = 2;
+        secondState.value = 2;
+
+        expect(firstValues).toEqual([0, 1]);
+        expect(secondValues).toEqual([0, 1, 2]);
+
+        // Disposing the second page must stop only its own effects.
+        secondPage.dispose();
+
+        secondState.value = 3;
+
+        expect(secondValues).toEqual([0, 1, 2]);
+
+        // Both SSR roots must remain untouched.
+        expect(firstRoot.children).toHaveLength(1);
+        expect(secondRoot.children).toHaveLength(1);
+
+        // Repeated disposal must be safe.
+        firstPage.dispose();
+        secondPage.dispose();
+    });
+
+    it("should run child effect cleanups on rerun and scope disposal", () => {
+        const state = signal(0);
+
+        const values: number[] = [];
+        const cleanup = vi.fn();
+
+        const scopeElement = {
+            children: [] as any[],
+
+            replaceChildren() {
+                this.children = [];
+            },
+
+            remove() { }
+        };
+
+        const parentElement = {
+            appendChild() { }
+        };
+
+        vi.stubGlobal("document", {
+            createElement: () => scopeElement
+        });
+
+        const scope = createScope(
+            parentElement as unknown as HTMLElement,
+            () => {
+                effect(() => {
+                    values.push(state.value);
+
+                    onCleanup(cleanup);
+                });
+            }
+        );
+
+        // Initial execution
+        expect(values).toEqual([0]);
+        expect(cleanup).toHaveBeenCalledTimes(0);
+
+        // Child effect reruns and previous cleanup executes.
+        state.value = 1;
+
+        expect(values).toEqual([0, 1]);
+        expect(cleanup).toHaveBeenCalledTimes(1);
+
+        // Disposing parent scope must dispose child effect.
+        scope.dispose();
+
+        expect(cleanup).toHaveBeenCalledTimes(2);
+
+        // Disposed child must no longer react.
+        state.value = 2;
+
+        expect(values).toEqual([0, 1]);
+        expect(cleanup).toHaveBeenCalledTimes(2);
+
+        // Repeated disposal must not execute cleanup again.
+        scope.dispose();
+
+        expect(cleanup).toHaveBeenCalledTimes(2);
+
+        vi.unstubAllGlobals();
+    });
+
+    it("should clean up failed hydration and allow retry", () => {
+        const child = signal(0);
+        const childValues: number[] = [];
+        const cleanup = vi.fn();
+
+        const scope = createHydrationPageScope(
+            {} as HTMLElement
+        );
+
+        const hydrationError = new Error("Hydration failed");
+
+        expect(() => {
+            scope.hydrate(() => {
+                effect(() => {
+                    childValues.push(child.value);
+                    onCleanup(cleanup);
+                });
+
+                throw hydrationError;
+            });
+        }).toThrow(hydrationError);
+
+        expect(childValues).toEqual([0]);
+        expect(cleanup).toHaveBeenCalledTimes(1);
+
+        // Failed child effects must no longer react.
+        child.value = 1;
+
+        expect(childValues).toEqual([0]);
+
+        // The same page scope must support another hydration attempt.
+        scope.hydrate(() => {
+            effect(() => {
+                childValues.push(child.value);
+            });
+        });
+
+        expect(childValues).toEqual([0, 1]);
+
+        child.value = 2;
+
+        expect(childValues).toEqual([0, 1, 2]);
+
+        scope.dispose();
+    });
+
+
 });
