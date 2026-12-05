@@ -138,7 +138,8 @@ describe("BuildPipeline", () => {
             path.join("runtime", "index.js"),
             path.join("runtime", "reactive.js"),
             path.join("runtime", "scope.js"),
-            path.join("runtime", "dom.js")
+            path.join("runtime", "dom.js"),
+            path.join("runtime", "hydration.js")
         ];
 
         for (const relativePath of expectedFiles) {
@@ -149,6 +150,40 @@ describe("BuildPipeline", () => {
 
             expect(fs.existsSync(filePath)).toBe(true);
             expect(result.generatedFiles).toContain(filePath);
+        }
+
+        const javascriptFiles = result.generatedFiles.filter(
+            file => file.endsWith(".js")
+        );
+
+        for (const filePath of javascriptFiles) {
+            const content = fs.readFileSync(
+                filePath,
+                "utf-8"
+            );
+
+            const importPattern =
+                /(?:from\s*|import\s*)["'](\.{1,2}\/[^"']+)["']/g;
+
+            let match: RegExpExecArray | null;
+
+            while ((match = importPattern.exec(content)) !== null) {
+                const importSpecifier = match[1];
+
+                if (!importSpecifier) {
+                    continue;
+                }
+
+                const importedPath = path.resolve(
+                    path.dirname(filePath),
+                    importSpecifier
+                );
+
+                expect(
+                    fs.existsSync(importedPath),
+                    `Missing import "${importSpecifier}" in ${filePath}`
+                ).toBe(true);
+            }
         }
 
         const cssFiles = result.generatedFiles.filter(

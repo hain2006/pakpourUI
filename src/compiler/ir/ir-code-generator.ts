@@ -75,12 +75,28 @@ export class IRCodeGenerator {
 
         // SSR hydration entry point
         this.emit("export function hydrate(root, pageId) {");
+
+        // Validate pageId before creating a hydration scope.
+        this.emit("  switch (pageId) {");
+
+        pages.forEach(page => {
+            this.emit(`    case ${JSON.stringify(page.id)}:`);
+            this.emit("      break;");
+        });
+
+        this.emit("    default:");
+        this.emit('      throw new Error(`Unknown page: ${pageId}`);');
+        this.emit("  }");
+        this.emit("");
+
+        // Create scope only after pageId validation.
         this.emit("  let pageScope = hydrationPageScopes.get(root);");
         this.emit("  if (!pageScope) {");
         this.emit("    pageScope = createHydrationPageScope(root);");
         this.emit("    hydrationPageScopes.set(root, pageScope);");
         this.emit("  }");
         this.emit("");
+
         this.emit("  switch (pageId) {");
 
         pages.forEach((page, index) => {
@@ -91,8 +107,6 @@ export class IRCodeGenerator {
             this.emit("      break;");
         });
 
-        this.emit("    default:");
-        this.emit('      throw new Error(`Unknown page: ${pageId}`);');
         this.emit("  }");
         this.emit("}");
         this.emit("");

@@ -138,43 +138,43 @@ export class SemanticAnalyzer {
         return symbol;
     }
 
-  private validateAndStorePageRoute(
-    page: SitePageNode | PageNode,
-    routes: Map<string, SitePageNode | PageNode>
-): void {
-    const route = normalizePageRoute(page.name, page.route);
+    private validateAndStorePageRoute(
+        page: SitePageNode | PageNode,
+        routes: Map<string, SitePageNode | PageNode>
+    ): void {
+        const route = normalizePageRoute(page.name, page.route);
 
-    if (!isValidPageRoute(route)) {
-        this.diagnostics.report({
-            code: "PUI2001",
-            message: `Invalid page route: ${route}`,
-            severity: "error",
-            category: "semantic",
-            ...(page.routeSpan && {
-                line: page.routeSpan.start.line,
-                column: page.routeSpan.start.column
-            })
-        });
-        return;
+        if (!isValidPageRoute(route)) {
+            this.diagnostics.report({
+                code: "PUI2001",
+                message: `Invalid page route: ${route}`,
+                severity: "error",
+                category: "semantic",
+                ...(page.routeSpan && {
+                    line: page.routeSpan.start.line,
+                    column: page.routeSpan.start.column
+                })
+            });
+            return;
+        }
+
+        if (routes.has(route)) {
+            this.diagnostics.report({
+                code: "PUI2002",
+                message: `Duplicate page route: ${route}`,
+                severity: "error",
+                category: "semantic",
+                ...(page.routeSpan && {
+                    line: page.routeSpan.start.line,
+                    column: page.routeSpan.start.column
+                })
+            });
+            return;
+        }
+
+        routes.set(route, page);
+        this.semanticModel.setPageRoute(page, route);
     }
-
-    if (routes.has(route)) {
-        this.diagnostics.report({
-            code: "PUI2002",
-            message: `Duplicate page route: ${route}`,
-            severity: "error",
-            category: "semantic",
-            ...(page.routeSpan && {
-                line: page.routeSpan.start.line,
-                column: page.routeSpan.start.column
-            })
-        });
-        return;
-    }
-
-    routes.set(route, page);
-    this.semanticModel.setPageRoute(page, route);
-}
 
     private analyzeSite(site: SiteNode): void {
         const routes = new Map<string, SitePageNode>();
@@ -253,6 +253,11 @@ export class SemanticAnalyzer {
                     break;
 
                 case "Action":
+                    this.analyzeStatements(
+                        child.children.filter(
+                            command => command.type === "Assignment"
+                        )
+                    );
                     break;
 
                 case "When":

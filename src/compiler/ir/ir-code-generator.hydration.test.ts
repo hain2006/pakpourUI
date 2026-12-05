@@ -514,5 +514,77 @@ describe("pakpourUI Hydration Integration", () => {
 
         expect(heading.textContent).toBe("1");
     });
+    it("should reject unknown page IDs before creating hydration scope", () => {
+        const generator = new IRCodeGenerator();
+
+        const generatedCode = generator.generate({
+            id: "program_invalid_page",
+            type: "IRProgram",
+            sites: [],
+            standalonePages: [
+                {
+                    id: "valid_page",
+                    type: "IRPage",
+                    name: "ValidPage",
+                    scope: {
+                        id: "valid_scope",
+                        symbols: []
+                    },
+                    children: []
+                }
+            ]
+        });
+
+        const executableCode = generatedCode
+            .replace(/^import .*;\r?\n/m, "")
+            .replace(/^export function /gm, "function ");
+
+        const createHydrationPageScopeSpy = vi.fn(
+            runtime.createHydrationPageScope
+        );
+
+        const generatedModule = new Function(
+            "signal",
+            "createElement",
+            "bindText",
+            "bindTextRange",
+            "createScope",
+            "createPageScope",
+            "createHydrationPageScope",
+            "findHydrationElement",
+            "findHydrationRange",
+            "onCleanup",
+            `${executableCode}
+        return { hydrate, disposePage };`
+        )(
+            runtime.signal,
+            runtime.createElement,
+            runtime.bindText,
+            runtime.bindTextRange,
+            runtime.createScope,
+            runtime.createPageScope,
+            createHydrationPageScopeSpy,
+            runtime.findHydrationElement,
+            runtime.findHydrationRange,
+            runtime.onCleanup
+        ) as {
+            hydrate: (
+                root: HTMLElement,
+                pageId: string
+            ) => void;
+            disposePage: (root: HTMLElement) => void;
+        };
+
+        const root = new MockElement("main");
+
+        expect(() => {
+            generatedModule.hydrate(
+                root as unknown as HTMLElement,
+                "unknown_page"
+            );
+        }).toThrow("Unknown page: unknown_page");
+
+        expect(createHydrationPageScopeSpy).not.toHaveBeenCalled();
+    });
 
 });

@@ -28,6 +28,7 @@ import type {
     IRSymbol,
     IRPageContent,
     IRElement,
+    IRActionCommand,
     IRAssignment,
     IRState
 } from "./ir";
@@ -323,7 +324,7 @@ export class IRBuilder {
                     break;
 
                 case "Action":
-                    children.push(this.buildAction(child));
+                    children.push(this.buildAction(child, symbols));
                     break;
 
                 case "When":
@@ -345,17 +346,43 @@ export class IRBuilder {
 
 
     private buildAction(
-        action: import("../ast").ActionNode
+        action: import("../ast").ActionNode,
+        symbols: IRSymbol[]
     ): IRAction {
-        const commands: IRNavigate[] = action.children.map(
-            (command, index) => ({
-                id: this.createNodeId("navigate"),
-                type: "IRNavigate",
-                path: command.path,
-                ...(command.span && {
-                    span: command.span
-                })
-            })
+        const commands: IRActionCommand[] = action.children.map(
+            command => {
+                if (command.type === "Navigate") {
+                    return {
+                        id: this.createNodeId("navigate"),
+                        type: "IRNavigate",
+                        path: command.path,
+                        ...(command.span && {
+                            span: command.span
+                        })
+                    };
+                }
+
+                const symbol = symbols.find(
+                    item => item.name === command.name
+                );
+
+                if (!symbol) {
+                    throw new Error(
+                        `Missing semantic symbol for assignment: ${command.name}`
+                    );
+                }
+
+                return {
+                    id: this.createNodeId("assignment"),
+                    type: "IRAssignment",
+                    symbolId: symbol.id,
+                    name: command.name,
+                    value: this.buildExpression(command.value),
+                    ...(command.span && {
+                        span: command.span
+                    })
+                };
+            }
         );
 
         return {
@@ -391,7 +418,7 @@ export class IRBuilder {
                     break;
 
                 case "Action":
-                    children.push(this.buildAction(child));
+                    children.push(this.buildAction(child, symbols));
                     break;
                 case "Element":
                     children.push(this.buildLegacyElement(child, symbols));

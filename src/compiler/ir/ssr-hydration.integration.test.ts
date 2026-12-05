@@ -4,7 +4,7 @@ import { Window } from "happy-dom";
 
 import { HTMLRenderer } from "../html/html-renderer";
 import { IRCodeGenerator } from "./ir-code-generator";
-import type { IRProgram } from "./ir";
+import type { IRProgram, IRPage } from "./ir";
 import * as runtime from "../../runtime";
 
 
@@ -880,6 +880,275 @@ describe("SSR → DOM → Hydration Integration", () => {
 
             button.click();
             expect(text.textContent).toBe("Count: 1");
+        } finally {
+            vi.unstubAllGlobals();
+            window.happyDOM.abort();
+        }
+    });
+
+    it("should clean up previously registered listeners when hydration fails midway", () => {
+        const program: IRProgram = {
+            id: "program_partial_hydration",
+            type: "IRProgram",
+            sites: [],
+            standalonePages: [
+                {
+                    id: "page_partial",
+                    type: "IRPage",
+                    name: "PartialHydration",
+                    scope: {
+                        id: "scope_partial",
+                        symbols: []
+                    },
+                    children: [
+                        {
+                            id: "action_first",
+                            type: "IRAction",
+                            label: "First",
+                            commands: []
+                        },
+                        {
+                            id: "action_second",
+                            type: "IRAction",
+                            label: "Second",
+                            commands: []
+                        }
+                    ]
+                }
+            ]
+        };
+
+        const {
+            window,
+            documents,
+            generatedModule
+        } = createHydrationTestModule(program);
+
+        const document = documents[0];
+
+        if (!document) {
+            throw new Error("Expected rendered document");
+        }
+
+        const root = document.body as unknown as HTMLElement;
+
+        const firstButton = root.querySelector(
+            '[data-pui-id="action_first"]'
+        ) as unknown as HTMLButtonElement;
+
+        // Remove the second element to force a real hydration failure.
+        root.querySelector('[data-pui-id="action_second"]')?.remove();
+
+        const listener = vi.spyOn(firstButton, "removeEventListener");
+
+        try {
+            vi.stubGlobal("document", document);
+            vi.stubGlobal("window", window);
+
+            expect(() => {
+                generatedModule.hydrate(root, "page_partial");
+            }).toThrow();
+
+            // The listener registered before the failure must be removed.
+            expect(listener).toHaveBeenCalledWith(
+                "click",
+                expect.any(Function)
+            );
+
+            expect(() => {
+                generatedModule.hydrate(root, "page_partial");
+            }).toThrow();
+
+
+            // Restore the missing SSR element.
+            const secondButtonElement = document.createElement("button");
+
+            secondButtonElement.setAttribute("data-pui-id", "action_second");
+            secondButtonElement.textContent = "Second";
+
+            root.appendChild(secondButtonElement as unknown as Node);
+
+            // Hydration should succeed after the failed attempt.
+            expect(() => {
+                generatedModule.hydrate(root, "page_partial");
+            }).not.toThrow();
+
+            // Both buttons should now have working listeners.
+            firstButton.click();
+            secondButtonElement.click();
+
+            // Dispose should clean up the recovered hydration.
+            generatedModule.disposePage(root);
+
+        } finally {
+            vi.unstubAllGlobals();
+            window.happyDOM.abort();
+        }
+    });
+
+
+    it("should clean up the previous page when switching pages on the same root", () => {
+        const createPage = (
+            pageId: string,
+            actionId: string,
+            textId: string
+        ): IRPage => ({
+            id: pageId,
+            type: "IRPage",
+            name: pageId,
+            scope: {
+                id: `scope_${pageId}`,
+                symbols: []
+            },
+            children: [
+                {
+                    id: `state_${pageId}`,
+                    type: "IRState",
+                    symbolId: `count_${pageId}`,
+                    name: "count",
+                    valueType: "number",
+                    declarationOrder: 0,
+                    initialValue: {
+                        id: `initial_${pageId}`,
+                        type: "IRNumberLiteral",
+                        value: 0
+                    }
+                },
+                {
+                    id: textId,
+                    type: "IRText",
+                    content: {
+                        segments: [
+                            {
+                                type: "StaticText",
+                                value: `${pageId}: `
+                            },
+                            {
+                                type: "DynamicText",
+                                expression: {
+                                    id: `identifier_${pageId}`,
+                                    type: "IRIdentifier",
+                                    name: "count",
+                                    symbolId: `count_${pageId}`,
+                                    valueType: "number"
+                                }
+                            }
+                        ]
+                    }
+                },
+                {
+                    id: actionId,
+                    type: "IRAction",
+                    label: "Increment",
+                    commands: [
+                        {
+                            id: `assignment_${pageId}`,
+                            type: "IRAssignment",
+                            symbolId: `count_${pageId}`,
+                            name: "count",
+                            value: {
+                                id: `increment_${pageId}`,
+                                type: "IRBinaryExpression",
+                                operator: "+",
+                                valueType: "number",
+                                left: {
+                                    id: `current_${pageId}`,
+                                    type: "IRIdentifier",
+                                    name: "count",
+                                    symbolId: `count_${pageId}`,
+                                    valueType: "number"
+                                },
+                                right: {
+                                    id: `one_${pageId}`,
+                                    type: "IRNumberLiteral",
+                                    value: 1
+                                }
+                            }
+                        }
+                    ]
+                }
+            ]
+        });
+
+        const program: IRProgram = {
+            id: "program_switch_pages",
+            type: "IRProgram",
+            sites: [],
+            standalonePages: [
+                createPage("page_first", "action_first", "text_first"),
+                createPage("page_second", "action_second", "text_second")
+            ]
+        };
+
+        const {
+            window,
+            documents,
+            generatedModule
+        } = createHydrationTestModule(program);
+
+        const firstDocument = documents[0];
+        const secondDocument = documents[1];
+
+        if (!firstDocument || !secondDocument) {
+            throw new Error("Expected two rendered pages");
+        }
+
+        const root = firstDocument.body as unknown as HTMLElement;
+
+        const firstButton = root.querySelector(
+            '[data-pui-id="action_first"]'
+        ) as unknown as HTMLButtonElement;
+
+        const firstText = root.querySelector(
+            '[data-pui-id="text_first"]'
+        ) as unknown as HTMLElement;
+
+        const secondButton = secondDocument.body.querySelector(
+            '[data-pui-id="action_second"]'
+        ) as unknown as HTMLButtonElement;
+
+        const secondText = secondDocument.body.querySelector(
+            '[data-pui-id="text_second"]'
+        ) as unknown as HTMLElement;
+
+
+        try {
+            vi.stubGlobal("document", firstDocument);
+            vi.stubGlobal("window", window);
+
+            // First page hydration.
+            generatedModule.hydrate(root, "page_first");
+
+            firstButton.click();
+            expect(firstText.textContent).toBe("page_first: 1");
+
+            // Replace the first page DOM with the second page SSR DOM.
+            root.innerHTML = secondDocument.body.innerHTML;
+
+            const activeSecondButton = root.querySelector(
+                '[data-pui-id="action_second"]'
+            ) as unknown as HTMLButtonElement;
+
+            const activeSecondText = root.querySelector(
+                '[data-pui-id="text_second"]'
+            ) as unknown as HTMLElement;
+
+            // Switch to the second page on the same root.
+            generatedModule.hydrate(root, "page_second");
+
+            // The old page's listener must no longer update its state.
+            firstButton.click();
+            expect(firstText.textContent).toBe("page_first: 1");
+
+            // The new page must work independently.
+            activeSecondButton.click();
+            expect(activeSecondText.textContent).toBe("page_second: 1");
+
+            generatedModule.disposePage(root);
+
+            activeSecondButton.click();
+            expect(activeSecondText.textContent).toBe("page_second: 1");
+
         } finally {
             vi.unstubAllGlobals();
             window.happyDOM.abort();

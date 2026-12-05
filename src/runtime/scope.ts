@@ -89,7 +89,10 @@ export function createHydrationConditionScope(
             // Insert the generated content before the end anchor.
             parent.insertBefore(fragment, end);
         },
-        { scope: true }
+        {
+            scope: true,
+            onError: "throw"
+        }
     );
 
     return stop;

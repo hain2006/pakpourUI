@@ -449,4 +449,74 @@ describe("pakpourUI IR Builder", () => {
     });
 
 
+    it("should generate unique IDs across all sites, pages and nested nodes", () => {
+        const ir = buildIR(`
+        site "First Site" {
+            page "Home" {
+                state count = 10
+
+                layout vertical {
+                    heading 1 "Home"
+                    when count >= 10 {
+                        text "Visible"
+                    }
+                }
+            }
+
+            page "About" {
+                layout horizontal {
+                    heading 2 "About"
+                    text "Information"
+                }
+            }
+        }
+
+        site "Second Site" {
+            page "Contact" {
+                layout vertical {
+                    action "Increase" {
+                        navigate "/about"
+                    }
+
+                    paragraph "Contact us"
+                }
+            }
+        }
+    `);
+
+        const generatedIdPattern =
+            /^(site|page|legacy_page|layout|heading|paragraph|text|text_identifier|action|navigate|condition|assignment|element|number|string|boolean|binary|unary)_\d+$/;
+
+        const ids: string[] = [];
+
+        const visit = (value: unknown): void => {
+            if (Array.isArray(value)) {
+                value.forEach(visit);
+                return;
+            }
+
+            if (value === null || typeof value !== "object") {
+                return;
+            }
+
+            const node = value as Record<string, unknown>;
+
+            if (
+                typeof node.id === "string" &&
+                generatedIdPattern.test(node.id)
+            ) {
+                ids.push(node.id);
+            }
+
+            Object.values(node).forEach(visit);
+        };
+
+        visit(ir);
+
+        expect(ids.length).toBeGreaterThan(0);
+        expect(new Set(ids).size).toBe(ids.length);
+    });
+
+
+
 });

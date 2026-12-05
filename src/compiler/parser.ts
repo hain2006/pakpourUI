@@ -409,13 +409,25 @@ export class Parser {
         };
     }
 
-    private parseActionCommand(): NavigateNode {
-        this.expect(TokenType.Navigate);
+    private parseActionCommand(): ActionCommandNode {
+        switch (this.peek().type) {
+            case TokenType.Navigate: {
+                this.advance();
 
-        return {
-            type: "Navigate",
-            path: this.expect(TokenType.String).value
-        };
+                return {
+                    type: "Navigate",
+                    path: this.expect(TokenType.String).value
+                };
+            }
+
+            case TokenType.Identifier:
+                return this.parseAssignment();
+
+            default:
+                this.error(
+                    "Expected Navigate or state assignment inside Action"
+                );
+        }
     }
 
     // =====================================

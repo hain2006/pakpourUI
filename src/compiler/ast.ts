@@ -116,7 +116,8 @@ export type ActionNode = LocatedNode & {
 };
 
 export type ActionCommandNode =
-    | NavigateNode;
+    | NavigateNode
+    | AssignmentNode;
 
 export type NavigateNode = LocatedNode & {
     type: "Navigate";

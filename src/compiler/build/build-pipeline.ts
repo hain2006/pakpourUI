@@ -495,7 +495,8 @@ if (typeof document !== "undefined") {
                 {
                     relativePath: path.join("runtime", "dom.js"),
                     sourcePath: path.join(tempDir, "runtime", "dom.js")
-                }
+                },
+                { relativePath: path.join("runtime", "hydration.js"), sourcePath: path.join(tempDir, "runtime", "hydration.js") }
             ];
 
             return files.map(file => {

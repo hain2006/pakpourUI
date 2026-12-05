@@ -739,4 +739,160 @@ describe("pakpourUI Scope Runtime", () => {
     });
 
 
+    it("should clean up child effects when initial condition hydration fails", () => {
+        const visible = signal(true);
+        const child = signal(0);
+        const childValues: number[] = [];
+        const cleanup = vi.fn();
+
+        const parent: any = {
+            children: [],
+
+            removeChild(node: any) {
+                const index = this.children.indexOf(node);
+
+                if (index !== -1) {
+                    this.children.splice(index, 1);
+                }
+
+                node.parentNode = null;
+                return node;
+            }
+        };
+
+        const start: any = { parentNode: parent };
+        const content: any = { parentNode: parent };
+        const end: any = { parentNode: parent };
+
+        parent.children = [start, content, end];
+
+        const getNextSibling = (node: any) => {
+            const index = parent.children.indexOf(node);
+
+            return index === -1
+                ? null
+                : parent.children[index + 1] ?? null;
+        };
+
+        Object.defineProperty(start, "nextSibling", {
+            get: () => getNextSibling(start)
+        });
+
+        Object.defineProperty(content, "nextSibling", {
+            get: () => getNextSibling(content)
+        });
+
+        Object.defineProperty(end, "nextSibling", {
+            get: () => getNextSibling(end)
+        });
+
+        const hydrationError = new Error("Initial hydration failed");
+
+        expect(() => {
+            createHydrationConditionScope(
+                start as Comment,
+                end as Comment,
+                () => visible.value,
+                () => {
+                    effect(() => {
+                        childValues.push(child.value);
+                        onCleanup(cleanup);
+                    });
+
+                    throw hydrationError;
+                },
+                () => { }
+            );
+        }).toThrow(hydrationError);
+
+        // Failed hydration must dispose child effects.
+        expect(cleanup).toHaveBeenCalledTimes(1);
+
+        // SSR content must be cleared.
+        expect(parent.children).toEqual([start, end]);
+
+        child.value = 1;
+
+        // Failed child effect must not run again.
+        expect(childValues).toEqual([0]);
+    });
+    it("should clean up child effects when condition rerender fails", () => {
+        const visible = signal(false);
+        const child = signal(0);
+        const childValues: number[] = [];
+        const cleanup = vi.fn();
+
+        const parent: any = {
+            children: [],
+
+            removeChild(node: any) {
+                const index = this.children.indexOf(node);
+
+                if (index !== -1) {
+                    this.children.splice(index, 1);
+                }
+
+                node.parentNode = null;
+                return node;
+            }
+        };
+
+        const start: any = { parentNode: parent };
+        const end: any = { parentNode: parent };
+
+        parent.children = [start, end];
+
+        const getNextSibling = (node: any) => {
+            const index = parent.children.indexOf(node);
+
+            return index === -1
+                ? null
+                : parent.children[index + 1] ?? null;
+        };
+
+        Object.defineProperty(start, "nextSibling", {
+            get: () => getNextSibling(start)
+        });
+
+        Object.defineProperty(end, "nextSibling", {
+            get: () => getNextSibling(end)
+        });
+
+        vi.stubGlobal("document", {
+            createDocumentFragment: () => ({})
+        });
+
+        try {
+            createHydrationConditionScope(
+                start as Comment,
+                end as Comment,
+                () => visible.value,
+                () => { },
+                () => {
+                    effect(() => {
+                        childValues.push(child.value);
+                        onCleanup(cleanup);
+                    });
+
+                    throw new Error("Condition render failed");
+                }
+            );
+
+            expect(() => {
+                visible.value = true;
+            }).toThrow("Condition render failed");
+
+            expect(cleanup).toHaveBeenCalledTimes(1);
+            expect(parent.children).toEqual([start, end]);
+
+            child.value = 1;
+
+            expect(childValues).toEqual([0]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+
+
 });
