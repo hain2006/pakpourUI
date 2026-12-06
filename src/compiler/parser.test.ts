@@ -320,5 +320,76 @@ describe("pakpourUI Parser", () => {
         }
     });
 
+    it("should parse a reusable component", () => {
+        const source = `
+        site "Darbastan" {
+            component Header {
+                layout horizontal {
+                    heading 1 "Darbastan"
+                    text "Scaffolding jobs"
+                }
+            }
+
+            page "Home" {}
+        }
+    `;
+
+        const ast = new Parser(
+            new Lexer(source).tokenize()
+        ).parse();
+
+        const site = ast.body[0]!;
+
+        if (site.type !== "Site") {
+            throw new Error("Expected SiteNode");
+        }
+
+        expect(site.components).toHaveLength(1);
+        expect(site.components[0]!.name).toBe("Header");
+        expect(site.components[0]!.layout.direction).toBe("horizontal");
+        expect(site.components[0]!.layout.children).toHaveLength(2);
+    });
+
+    it("should parse component usage inside layout", () => {
+        const source = `
+        site "Darbastan" {
+            component Header {
+                layout horizontal {
+                    heading 1 "Darbastan"
+                }
+            }
+
+            page "Home" {
+                layout vertical {
+                    use Header
+                }
+            }
+        }
+    `;
+
+        const ast = new Parser(
+            new Lexer(source).tokenize()
+        ).parse();
+
+        const site = ast.body[0]!;
+
+        if (site.type !== "Site") {
+            throw new Error("Expected SiteNode");
+        }
+
+        const layout = site.pages[0]!.children.find(
+            child => child.type === "Layout"
+        );
+
+        if (layout?.type !== "Layout") {
+            throw new Error("Expected LayoutNode");
+        }
+
+        expect(layout.children[0]).toMatchObject({
+            type: "ComponentUse",
+            name: "Header"
+        });
+    });
+
 
 });

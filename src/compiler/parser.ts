@@ -23,6 +23,8 @@ import type {
     StateNode,
     ElementNode,
     AssignmentNode,
+    ComponentNode,
+    ComponentUseNode,
     ExpressionNode
 } from "./ast";
 
@@ -36,6 +38,17 @@ export class Parser {
             ?? this.tokens[this.tokens.length - 1]!;
     }
 
+    private parseComponentUse(): ComponentUseNode {
+        const start = this.expect(TokenType.Use);
+        const nameToken = this.expect(TokenType.Identifier);
+
+        return {
+            type: "ComponentUse",
+            name: nameToken.value,
+            span: this.createSpan(start, nameToken)
+        };
+    }
+
     private advance(): Token {
         const token = this.peek();
 
@@ -44,6 +57,24 @@ export class Parser {
         }
 
         return token;
+    }
+
+    private parseComponent(): ComponentNode {
+        const start = this.expect(TokenType.Component);
+        const nameToken = this.expect(TokenType.Identifier);
+
+        this.expect(TokenType.LeftBrace);
+
+        const layout = this.parseLayout();
+
+        const end = this.expect(TokenType.RightBrace);
+
+        return {
+            type: "Component",
+            name: nameToken.value,
+            layout,
+            span: this.createSpan(start, end)
+        };
     }
 
     private createSpan(
@@ -116,13 +147,25 @@ export class Parser {
 
         this.expect(TokenType.LeftBrace);
 
+        const components: ComponentNode[] = [];
         const pages: SitePageNode[] = [];
 
         while (
             this.peek().type !== TokenType.RightBrace &&
             this.peek().type !== TokenType.EOF
         ) {
-            pages.push(this.parseSitePage());
+            switch (this.peek().type) {
+                case TokenType.Component:
+                    components.push(this.parseComponent());
+                    break;
+
+                case TokenType.Page:
+                    pages.push(this.parseSitePage());
+                    break;
+
+                default:
+                    this.error("Expected component or page");
+            }
         }
 
         this.expect(TokenType.RightBrace);
@@ -130,6 +173,7 @@ export class Parser {
         return {
             type: "Site",
             name,
+            components,
             pages
         };
     }
@@ -316,6 +360,8 @@ export class Parser {
 
             case TokenType.When:
                 return this.parseWhen();
+            case TokenType.Use:
+                return this.parseComponentUse();
 
             default:
                 this.error("Unexpected layout element");

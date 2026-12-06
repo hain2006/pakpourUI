@@ -11,7 +11,8 @@ import type {
     PageNode,
     LayoutContentNode,
     ExpressionNode,
-    StateNode
+    StateNode,
+    ComponentNode
 } from "./ast";
 
 import { DiagnosticBag } from "./diagnostics";
@@ -32,6 +33,7 @@ export class SemanticAnalyzer {
     private semanticModel = new SemanticModel();
     private nextSymbolId = 0;
     private nextScopeId = 0;
+    private siteComponents = new Map<string, ComponentNode>();
 
     public analyze(program: ProgramNode): DiagnosticBag {
         this.diagnostics.clear();
@@ -179,10 +181,31 @@ export class SemanticAnalyzer {
     private analyzeSite(site: SiteNode): void {
         const routes = new Map<string, SitePageNode>();
 
+        this.siteComponents.clear();
+
+        // Register components declared in this site.
+        for (const component of site.components) {
+            if (this.siteComponents.has(component.name)) {
+                this.diagnostics.report({
+                    code: "PUI2003",
+                    message: `Duplicate component declaration: ${component.name}`,
+                    severity: "error",
+                    category: "semantic",
+                    ...(component.span && {
+                        line: component.span.start.line,
+                        column: component.span.start.column
+                    })
+                });
+
+                continue;
+            }
+
+            this.siteComponents.set(component.name, component);
+        }
+
+        // Analyze pages using the registered components.
         for (const page of site.pages) {
-
             this.validateAndStorePageRoute(page, routes);
-
             this.analyzeSitePage(page);
         }
     }
@@ -238,7 +261,8 @@ export class SemanticAnalyzer {
     }
 
     private analyzeLayout(
-        children: LayoutContentNode[]
+        children: LayoutContentNode[],
+        componentStack: string[] = []
     ): void {
         for (const child of children) {
             switch (child.type) {
@@ -262,12 +286,55 @@ export class SemanticAnalyzer {
 
                 case "When":
                     this.analyzeExpression(child.condition);
-                    this.analyzeLayout(child.children);
+                    this.analyzeLayout(child.children, componentStack);
                     break;
 
                 case "Element":
                     this.analyzeStatements(child.children);
                     break;
+                case "ComponentUse": {
+                    const component = this.siteComponents.get(child.name);
+
+                    if (!component) {
+                        this.diagnostics.report({
+                            code: "PUI2004",
+                            message: `Undefined component: ${child.name}`,
+                            severity: "error",
+                            category: "semantic",
+                            ...(child.span && {
+                                line: child.span.start.line,
+                                column: child.span.start.column
+                            })
+                        });
+
+                        break;
+                    }
+
+                    if (componentStack.includes(child.name)) {
+                        this.diagnostics.report({
+                            code: "PUI2005",
+                            message: `Recursive component usage detected: ${[
+                                ...componentStack,
+                                child.name
+                            ].join(" -> ")}`,
+                            severity: "error",
+                            category: "semantic",
+                            ...(child.span && {
+                                line: child.span.start.line,
+                                column: child.span.start.column
+                            })
+                        });
+
+                        break;
+                    }
+
+                    this.analyzeLayout(
+                        component.layout.children,
+                        [...componentStack, child.name]
+                    );
+
+                    break;
+                }
             }
         }
     }

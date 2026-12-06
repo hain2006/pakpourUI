@@ -1,5 +1,5 @@
 
-import type { SourceSpan,CharacterSpan } from "./source-location";
+import type { SourceSpan, CharacterSpan } from "./source-location";
 export enum TokenType {
     Identifier,
     String,
@@ -8,6 +8,8 @@ export enum TokenType {
     // Site structure
     Site,
     Page,
+    Component,
+    Use,
 
     // SEO
     Seo,

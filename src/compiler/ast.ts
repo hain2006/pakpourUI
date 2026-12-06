@@ -18,6 +18,7 @@ export type ProgramNode = LocatedNode & {
 
 export type StatementNode =
     | SiteNode
+    | ComponentNode
     | PageNode
     | StateNode
     | ElementNode
@@ -38,7 +39,19 @@ export type StatementNode =
 export type SiteNode = LocatedNode & {
     type: "Site";
     name: string;
+    components: ComponentNode[];
     pages: SitePageNode[];
+};
+
+export type ComponentNode = LocatedNode & {
+    type: "Component";
+    name: string;
+    layout: LayoutNode;
+};
+
+export type ComponentUseNode = LocatedNode & {
+    type: "ComponentUse";
+    name: string;
 };
 
 export type SitePageNode = LocatedNode & {
@@ -84,7 +97,10 @@ export type LayoutContentNode =
     | TextNode
     | ActionNode
     | WhenNode
-    | ElementNode;
+    | ElementNode
+    | ComponentUseNode;
+
+
 
 /* =========================================
    UI Elements

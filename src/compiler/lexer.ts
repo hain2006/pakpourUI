@@ -90,6 +90,8 @@ export class Lexer {
         const keywords: Record<string, TokenType> = {
             site: TokenType.Site,
             page: TokenType.Page,
+            component: TokenType.Component,
+            use: TokenType.Use,
 
             seo: TokenType.Seo,
             title: TokenType.Title,

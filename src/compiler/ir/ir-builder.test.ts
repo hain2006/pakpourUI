@@ -517,6 +517,164 @@ describe("pakpourUI IR Builder", () => {
         expect(new Set(ids).size).toBe(ids.length);
     });
 
+    it("should bind shared component identifiers to each consuming page scope", () => {
+        const ir = buildIR(`
+        site "Demo" {
+            component SharedCounter {
+                layout vertical {
+                    text "Count: {count}"
+
+                    when count > 0 {
+                        text "Positive"
+                    }
+                }
+            }
+
+            page "Home" {
+                state count = 10
+
+                layout vertical {
+                    use SharedCounter
+                }
+            }
+
+            page "About" {
+                state count = 20
+
+                layout vertical {
+                    use SharedCounter
+                }
+            }
+        }
+    `);
+
+        const pages = getAt(ir.sites, 0).pages;
+
+        const home = getAt(pages, 0);
+        const about = getAt(pages, 1);
+
+        const homeSymbol = getAt(home.scope.symbols, 0);
+        const aboutSymbol = getAt(about.scope.symbols, 0);
+
+        expect(homeSymbol.id).not.toBe(aboutSymbol.id);
+
+        // Home component
+        const homePageLayout = getByType(
+            home.children,
+            "IRLayout"
+        );
+
+        const homeComponentLayout = getByType(
+            homePageLayout.children,
+            "IRLayout"
+        );
+
+        const homeText = getByType(
+            homeComponentLayout.children,
+            "IRText"
+        );
+
+        const homeDynamicSegment = getAt(
+            homeText.content.segments,
+            1
+        );
+
+        expect(homeDynamicSegment.type).toBe("DynamicText");
+
+        if (homeDynamicSegment.type !== "DynamicText") {
+            throw new Error("Expected DynamicText");
+        }
+
+        expect(homeDynamicSegment.expression.type).toBe("IRIdentifier");
+
+        if (homeDynamicSegment.expression.type !== "IRIdentifier") {
+            throw new Error("Expected IRIdentifier");
+        }
+
+        expect(homeDynamicSegment.expression.symbolId)
+            .toBe(homeSymbol.id);
+
+        const homeCondition = getByType(
+            homeComponentLayout.children,
+            "IRCondition"
+        );
+
+        expect(homeCondition.expression.type)
+            .toBe("IRBinaryExpression");
+
+        if (homeCondition.expression.type !== "IRBinaryExpression") {
+            throw new Error("Expected IRBinaryExpression");
+        }
+
+        expect(homeCondition.expression.left.type)
+            .toBe("IRIdentifier");
+
+        if (homeCondition.expression.left.type !== "IRIdentifier") {
+            throw new Error("Expected IRIdentifier");
+        }
+
+        expect(homeCondition.expression.left.symbolId)
+            .toBe(homeSymbol.id);
+
+        // About component
+        const aboutPageLayout = getByType(
+            about.children,
+            "IRLayout"
+        );
+
+        const aboutComponentLayout = getByType(
+            aboutPageLayout.children,
+            "IRLayout"
+        );
+
+        const aboutText = getByType(
+            aboutComponentLayout.children,
+            "IRText"
+        );
+
+        const aboutDynamicSegment = getAt(
+            aboutText.content.segments,
+            1
+        );
+
+        expect(aboutDynamicSegment.type).toBe("DynamicText");
+
+        if (aboutDynamicSegment.type !== "DynamicText") {
+            throw new Error("Expected DynamicText");
+        }
+
+        expect(homeDynamicSegment.expression.type).toBe("IRIdentifier");
+
+        if (homeDynamicSegment.expression.type !== "IRIdentifier") {
+            throw new Error("Expected IRIdentifier");
+        }
+
+        expect(homeDynamicSegment.expression.symbolId)
+            .toBe(homeSymbol.id);
+
+        const aboutCondition = getByType(
+            aboutComponentLayout.children,
+            "IRCondition"
+        );
+
+        expect(aboutCondition.expression.type)
+            .toBe("IRBinaryExpression");
+
+        if (aboutCondition.expression.type !== "IRBinaryExpression") {
+            throw new Error("Expected IRBinaryExpression");
+        }
+
+        expect(aboutCondition.expression.left.type)
+            .toBe("IRIdentifier");
+
+        if (aboutCondition.expression.left.type !== "IRIdentifier") {
+            throw new Error("Expected IRIdentifier");
+        }
+
+        expect(aboutCondition.expression.left.symbolId)
+            .toBe(aboutSymbol.id);
+    });
+
 
 
 });

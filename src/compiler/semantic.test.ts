@@ -740,4 +740,114 @@ site "Demo" {
     });
 
 
+    it("should accept a valid component usage", () => {
+        const diagnostics = analyze(`
+site "Demo" {
+    component Header {
+        layout horizontal {
+            heading 1 "Darbastan"
+        }
+    }
+
+    page "Home" {
+        layout vertical {
+            use Header
+        }
+    }
+}
+`);
+
+        expect(diagnostics.hasErrors).toBe(false);
+    });
+
+    it("should detect undefined component usage", () => {
+        const diagnostics = analyze(`
+site "Demo" {
+    page "Home" {
+        layout vertical {
+            use Header
+        }
+    }
+}
+`);
+
+        expect(diagnostics.getErrors().some(
+            error => error.code === "PUI2004"
+        )).toBe(true);
+    });
+
+    it("should detect duplicate component declarations", () => {
+        const diagnostics = analyze(`
+site "Demo" {
+    component Header {
+        layout horizontal {
+            text "First"
+        }
+    }
+
+    component Header {
+        layout horizontal {
+            text "Second"
+        }
+    }
+
+    page "Home" {
+        layout vertical {
+            use Header
+        }
+    }
+}
+`);
+
+        expect(diagnostics.getErrors().some(
+            error => error.code === "PUI2003"
+        )).toBe(true);
+    });
+
+    it("should detect recursive component usage", () => {
+        const diagnostics = analyze(`
+site "Demo" {
+    component Header {
+        layout vertical {
+            use Header
+        }
+    }
+
+    page "Home" {
+        layout vertical {
+            use Header
+        }
+    }
+}
+`);
+
+        expect(diagnostics.getErrors().some(
+            error => error.code === "PUI2005"
+        )).toBe(true);
+    });
+
+    it("should allow components to access consuming page states", () => {
+        const diagnostics = analyze(`
+site "Demo" {
+    component Header {
+        layout horizontal {
+            text "Welcome {userName}"
+        }
+    }
+
+    page "Home" {
+        state userName = "Hamid"
+
+        layout vertical {
+            use Header
+        }
+    }
+}
+`);
+
+        expect(diagnostics.hasErrors).toBe(false);
+    });
+
+
+
 });

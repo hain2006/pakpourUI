@@ -6,7 +6,9 @@ import type {
     PageNode,
     ExpressionNode,
     StatementNode,
-    ElementNode
+    ElementNode,
+    ComponentNode,
+    LayoutContentNode
 } from "../ast";
 
 import type { SemanticModel } from "../semantic-model";
@@ -45,6 +47,8 @@ export class IRBuilder {
     ) { }
 
     private nodeCounter = 0;
+    private siteComponents = new Map<string, ComponentNode>();
+    private componentStack: string[] = [];
 
     private createNodeId(prefix: string): string {
         return `${prefix}_${++this.nodeCounter}`;
@@ -82,12 +86,11 @@ export class IRBuilder {
 
 
     private buildTextNode(
-        text: import("../ast").TextNode
+        text: import("../ast").TextNode,
+        symbols: IRSymbol[]
     ): IRTextNode {
         const segments: IRTextNode["content"]["segments"] = [];
-
         const bindings = this.semanticModel.getTextBindings(text);
-
         const pattern = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
 
         let lastIndex = 0;
@@ -95,6 +98,9 @@ export class IRBuilder {
 
         while ((match = pattern.exec(text.text)) !== null) {
             const name = match[1];
+            if (!name) {
+                continue;
+            }
             const offset = match.index + 1;
 
             if (match.index > lastIndex) {
@@ -114,14 +120,22 @@ export class IRBuilder {
                 );
             }
 
+            const symbol = symbols.find(item => item.name === name);
+
+            if (!symbol) {
+                throw new Error(
+                    `Missing page symbol for text identifier: ${name}`
+                );
+            }
+
             segments.push({
                 type: "DynamicText",
                 expression: {
                     id: this.createNodeId("text_identifier"),
                     type: "IRIdentifier",
-                    name: binding.name,
-                    symbolId: binding.symbol.id,
-                    valueType: binding.symbol.valueType
+                    name,
+                    symbolId: symbol.id,
+                    valueType: symbol.valueType
                 }
             });
 
@@ -146,17 +160,20 @@ export class IRBuilder {
             id: this.createNodeId("text"),
             type: "IRText",
             content: { segments },
-            ...(text.span && {
-                span: text.span
-            })
+            ...(text.span && { span: text.span })
         };
     }
 
-
-
-
-
     private buildSite(site: SiteNode): IRSite {
+        this.siteComponents.clear();
+        this.componentStack = [];
+
+        for (const component of site.components) {
+            if (!this.siteComponents.has(component.name)) {
+                this.siteComponents.set(component.name, component);
+            }
+        }
+
         return {
             id: this.createNodeId("site"),
             type: "IRSite",
@@ -210,7 +227,7 @@ export class IRBuilder {
                     name: symbol.name,
                     valueType: symbol.valueType,
                     declarationOrder: symbol.declarationOrder,
-                    initialValue: this.buildExpression(child.value)
+                    initialValue: this.buildExpression(child.value, symbols)
                 });
             }
 
@@ -303,46 +320,81 @@ export class IRBuilder {
 
 
 
+
     private buildLayout(
         layout: import("../ast").LayoutNode,
         symbols: IRSymbol[]
     ): IRLayout {
-        const children: IRLayoutContent[] = [];
-
-        for (const child of layout.children) {
-            switch (child.type) {
-                case "Heading":
-                    children.push(this.buildHeading(child));
-                    break;
-
-                case "Paragraph":
-                    children.push(this.buildParagraph(child));
-                    break;
-
-                case "Text":
-                    children.push(this.buildTextNode(child));
-                    break;
-
-                case "Action":
-                    children.push(this.buildAction(child, symbols));
-                    break;
-
-                case "When":
-                    children.push(this.buildCondition(child, symbols));
-                    break;
-                case "Element":
-                    children.push(this.buildLegacyElement(child, symbols));
-                    break;
-            }
-        }
-
         return {
             id: this.createNodeId("layout"),
             type: "IRLayout",
             direction: layout.direction,
-            children
+            children: layout.children.flatMap(child =>
+                this.buildLayoutContent(child, symbols)
+            )
         };
     }
+
+    private buildLayoutContent(
+        child: LayoutContentNode,
+        symbols: IRSymbol[]
+    ): IRLayoutContent[] {
+        switch (child.type) {
+            case "Heading":
+                return [this.buildHeading(child)];
+
+            case "Paragraph":
+                return [this.buildParagraph(child)];
+
+            case "Text":
+                return [this.buildTextNode(child, symbols)];
+
+            case "Action":
+                return [this.buildAction(child, symbols)];
+
+            case "When":
+                return [this.buildCondition(child, symbols)];
+
+            case "Element":
+                return [this.buildLegacyElement(child, symbols)];
+
+            case "ComponentUse": {
+                const component = this.siteComponents.get(child.name);
+
+                if (!component) {
+                    throw new Error(
+                        `Unknown component: ${child.name}`
+                    );
+                }
+
+                if (this.componentStack.includes(child.name)) {
+                    throw new Error(
+                        `Recursive component usage: ${[
+                            ...this.componentStack,
+                            child.name
+                        ].join(" -> ")}`
+                    );
+                }
+
+                this.componentStack.push(child.name);
+
+                try {
+                    const result = this.buildLayout(
+                        component.layout,
+                        symbols
+                    );
+
+                    return [result];
+                } finally {
+                    this.componentStack.pop();
+                }
+            }
+
+            default:
+                return assertNever(child);
+        }
+    }
+
 
 
     private buildAction(
@@ -377,7 +429,7 @@ export class IRBuilder {
                     type: "IRAssignment",
                     symbolId: symbol.id,
                     name: command.name,
-                    value: this.buildExpression(command.value),
+                    value: this.buildExpression(command.value, symbols),
                     ...(command.span && {
                         span: command.span
                     })
@@ -401,39 +453,15 @@ export class IRBuilder {
         condition: import("../ast").WhenNode,
         symbols: IRSymbol[]
     ): IRCondition {
-        const children: IRLayoutContent[] = [];
-
-        for (const child of condition.children) {
-            switch (child.type) {
-                case "Heading":
-                    children.push(this.buildHeading(child));
-                    break;
-
-                case "Paragraph":
-                    children.push(this.buildParagraph(child));
-                    break;
-
-                case "Text":
-                    children.push(this.buildTextNode(child));
-                    break;
-
-                case "Action":
-                    children.push(this.buildAction(child, symbols));
-                    break;
-                case "Element":
-                    children.push(this.buildLegacyElement(child, symbols));
-                    break;
-
-                case "When":
-                    children.push(this.buildCondition(child, symbols));
-                    break;
-            }
-        }
+        const children: IRLayoutContent[] =
+            condition.children.flatMap(child =>
+                this.buildLayoutContent(child, symbols)
+            );
 
         return {
             id: this.createNodeId("condition"),
             type: "IRCondition",
-            expression: this.buildExpression(condition.condition),
+            expression: this.buildExpression(condition.condition, symbols),
             children,
             ...(condition.span && {
                 span: condition.span
@@ -629,7 +657,8 @@ export class IRBuilder {
 
 
     private buildExpression(
-        expression: ExpressionNode
+        expression: ExpressionNode,
+        symbols?: IRSymbol[]
     ): IRExpression {
         switch (expression.type) {
             case "NumberLiteral":
@@ -662,7 +691,9 @@ export class IRBuilder {
                     })
                 };
             case "Identifier": {
-                const symbol = this.semanticModel.getIdentifierSymbol(expression);
+                const symbol = symbols
+                    ? symbols.find(item => item.name === expression.name)
+                    : this.semanticModel.getIdentifierSymbol(expression);
 
                 if (!symbol) {
                     throw new Error(
@@ -671,11 +702,11 @@ export class IRBuilder {
                 }
 
                 return {
-                    id: `ir_identifier_${symbol.id}`,
+                    id: this.createNodeId("identifier"),
                     type: "IRIdentifier",
                     name: expression.name,
                     symbolId: symbol.id,
-                    valueType: this.semanticModel.getExpressionType(expression),
+                    valueType: symbol.valueType,
                     ...(expression.span && {
                         span: expression.span
                     })
@@ -686,8 +717,8 @@ export class IRBuilder {
                     id: this.createNodeId("binary"),
                     type: "IRBinaryExpression",
                     operator: expression.operator,
-                    left: this.buildExpression(expression.left),
-                    right: this.buildExpression(expression.right),
+                    left: this.buildExpression(expression.left, symbols),
+                    right: this.buildExpression(expression.right, symbols),
                     valueType: this.semanticModel.getExpressionType(expression),
                     ...(expression.span && {
                         span: expression.span
@@ -698,7 +729,7 @@ export class IRBuilder {
                     id: this.createNodeId("unary"),
                     type: "IRUnaryExpression",
                     operator: expression.operator,
-                    argument: this.buildExpression(expression.argument),
+                    argument: this.buildExpression(expression.argument, symbols),
                     valueType: this.semanticModel.getExpressionType(expression),
                     ...(expression.span && {
                         span: expression.span
