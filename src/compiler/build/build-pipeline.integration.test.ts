@@ -186,4 +186,70 @@ describe("BuildPipeline End-to-End", () => {
             vi.unstubAllGlobals();
         }
     });
+        it("should render shared components in multiple pages during SSR", () => {
+        const outputDir = createOutputDirectory();
+
+        const source = `
+            site "Darbastan" {
+                component Header {
+                    layout horizontal {
+                        heading 1 "Darbastan"
+                        text "Scaffolding jobs"
+                    }
+                }
+
+                page "Home" {
+                    layout vertical {
+                        use Header
+                        heading 1 "Home page"
+                    }
+                }
+
+                page "About" {
+                    route: "/about/"
+
+                    layout vertical {
+                        use Header
+                        heading 1 "About page"
+                    }
+                }
+            }
+        `;
+
+        const pipeline = new BuildPipeline({
+            outputDir
+        });
+
+        const result = pipeline.build(source);
+
+        expect(
+            result.success,
+            result.diagnostics.join("\n")
+        ).toBe(true);
+
+        const htmlFiles = result.generatedFiles.filter(
+            file => file.endsWith(".html")
+        );
+
+        expect(htmlFiles).toHaveLength(2);
+
+        const htmlPages = htmlFiles.map(
+            file => fs.readFileSync(file, "utf-8")
+        );
+
+        // Shared component must appear in both SSR pages.
+        for (const html of htmlPages) {
+            expect(html).toContain("Darbastan");
+            expect(html).toContain("Scaffolding jobs");
+        }
+
+        // Each page must also contain its own content.
+        expect(htmlPages.some(
+            html => html.includes("Home page")
+        )).toBe(true);
+
+        expect(htmlPages.some(
+            html => html.includes("About page")
+        )).toBe(true);
+    });
 });
