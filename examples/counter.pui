@@ -1,15 +1,30 @@
+site "pakpourUI Demo" {
 
-page "Counter" {
+    page "Counter" {
+        seo {
+            title "Counter | pakpourUI"
+            description "A simple interactive counter built with pakpourUI."
+            index false
+        }
 
-    state count = 0
+        state count = 0
 
-    column {
-        heading "Welcome to pakpourUI"
+        layout vertical {
+            heading 1 "Welcome to pakpourUI"
 
-        text "Current count: {count}"
+            text "Current count: {count}"
 
-        button "Increase" {
-            count = count + 1
+            action "Increase" {
+                count = count + 1
+            }
+
+            action "Decrease" {
+                count = count - 1
+            }
+
+            when count >= 10 {
+                text "You reached 10!"
+            }
         }
     }
 }
