@@ -87,4 +87,29 @@ page`);
         expect(tokens[1]!.column).toBe(1);
     });
 
+    it("should recognize component and use keywords", () => {
+        const lexer = new Lexer(`
+            component Header {
+                layout horizontal {}
+            }
+
+            use Header
+        `);
+
+        const tokens = lexer.tokenize();
+        const types = tokens.map(token => token.type);
+
+        expect(types).toContain(TokenType.Component);
+        expect(types).toContain(TokenType.Use);
+
+        const headerTokens = tokens.filter(
+            token => token.value === "Header"
+        );
+
+        expect(headerTokens).toHaveLength(2);
+        expect(headerTokens.every(
+            token => token.type === TokenType.Identifier
+        )).toBe(true);
+    });
+
 });

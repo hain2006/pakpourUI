@@ -848,6 +848,34 @@ site "Demo" {
         expect(diagnostics.hasErrors).toBe(false);
     });
 
+    it("should detect indirect recursive component usage", () => {
+        const diagnostics = analyze(`
+site "Demo" {
+    component Header {
+        layout vertical {
+            use Footer
+        }
+    }
+
+    component Footer {
+        layout vertical {
+            use Header
+        }
+    }
+
+    page "Home" {
+        layout vertical {
+            use Header
+        }
+    }
+}
+`);
+
+        expect(diagnostics.getErrors().some(
+            error => error.code === "PUI2005"
+        )).toBe(true);
+    });
+
 
 
 });
