@@ -482,4 +482,43 @@ describe("BuildPipeline", () => {
             )
         );
     });
+
+    it("should reject duplicate routes within a site", () => {
+        const outputDir = createOutputDirectory();
+
+        const source = `
+        site "Demo" {
+            page "Home" {
+                route: "/about"
+                layout vertical {
+                    heading 1 "Home"
+                }
+            }
+
+            page "About" {
+                route: "/about"
+                layout vertical {
+                    heading 1 "About"
+                }
+            }
+        }
+    `;
+
+        const pipeline = new BuildPipeline({
+            outputDir
+        });
+
+        const result = pipeline.build(source);
+        expect(result.success).toBe(false);
+        expect(result.generatedFiles).toHaveLength(0);
+
+        expect(
+            result.diagnostics.some(diagnostic =>
+                diagnostic.includes("PUI2002") &&
+                diagnostic.includes("Duplicate page route: /about/")
+            )
+        ).toBe(true);
+    });
+
+
 });
